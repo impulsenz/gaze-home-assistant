@@ -1,0 +1,100 @@
+"""The cameras."""
+
+import pytest
+
+from custom_components.gaze import async_remove_config_entry_device
+from custom_components.gaze.const import DOMAIN
+from homeassistant.components.camera import async_get_image, async_get_stream_source
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr, issue_registry as ir
+
+from .conftest import camera
+
+
+async def again(hass: HomeAssistant, entry) -> None:
+    """Ask GAZE again."""
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+
+async def test_cameras(hass: HomeAssistant, gaze, entry) -> None:
+    """Each camera in full quality, and in low resolution if it has that."""
+    assert sorted(hass.states.async_entity_ids("camera")) == [
+        "camera.front_door",
+        "camera.front_door_low_resolution",
+        "camera.yard",
+    ]
+    assert hass.states.get("camera.front_door").state == "recording"
+    base = "rtsp://127.0.0.1:8554/"
+    assert await async_get_stream_source(hass, "camera.front_door") == base + "front/k1"
+    assert (
+        await async_get_stream_source(hass, "camera.front_door_low_resolution")
+        == base + "front/k1/sub"
+    )
+    assert (await async_get_image(hass, "camera.front_door")).content == b"jpeg main"
+    assert (
+        await async_get_image(hass, "camera.front_door_low_resolution")
+    ).content == b"jpeg sub"
+    assert not ir.async_get(hass).issues
+
+
+async def test_changes(hass: HomeAssistant, gaze, entry) -> None:
+    """A camera goes private, one is added, one is removed; GAZE is away for a while."""
+    gaze.cameras[0]["enabled"] = False
+    gaze.cameras.append(camera("shed", "Shed", False, "h264"))
+    await again(hass, entry)
+    assert hass.states.get("camera.front_door").state == "unavailable"
+    assert hass.states.get("camera.shed").state == "recording"
+    with pytest.raises(HomeAssistantError):
+        await async_get_image(hass, "camera.front_door")
+    del gaze.cameras[1]
+    await again(hass, entry)
+    assert hass.states.get("camera.yard").state == "unavailable"
+    # Only the one that GAZE no longer has can be deleted.
+    devices = {
+        d.name: d
+        for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    }
+    assert await async_remove_config_entry_device(hass, entry, devices["Yard"])
+    assert not await async_remove_config_entry_device(hass, entry, devices["Shed"])
+    app, gaze.cameras = gaze.cameras, "nonsense"
+    await again(hass, entry)
+    assert hass.states.get("camera.shed").state == "unavailable"
+    gaze.cameras = app
+    await again(hass, entry)
+    assert hass.states.get("camera.shed").state == "recording"
+
+
+@pytest.mark.parametrize(
+    ("change", "issue"),
+    [
+        ({"sharing": False}, "streams_off"),
+        ({"admin": False}, "not_admin"),
+        ({"old": True}, "too_old"),
+    ],
+)
+async def test_without_streams(
+    hass: HomeAssistant, gaze, entry, change: dict, issue: str
+) -> None:
+    """Without the streams there are still pictures, and a repair says why. It goes by itself."""
+    before = {k: getattr(gaze, k) for k in change}
+    for k, v in change.items():
+        setattr(gaze, k, v)
+    await again(hass, entry)
+    assert [i for _, i in ir.async_get(hass).issues] == [f"{issue}_{entry.entry_id}"]
+    assert await async_get_stream_source(hass, "camera.front_door") is None
+    assert (await async_get_image(hass, "camera.front_door")).content == b"jpeg main"
+    for k, v in before.items():
+        setattr(gaze, k, v)
+    await again(hass, entry)
+    assert not ir.async_get(hass).issues
+    assert await async_get_stream_source(hass, "camera.front_door")
+
+
+async def test_unload(hass: HomeAssistant, gaze, entry) -> None:
+    """Disconnected."""
+    gaze.sharing = False
+    await again(hass, entry)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert not [i for d, i in ir.async_get(hass).issues if d == DOMAIN]

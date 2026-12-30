@@ -1,0 +1,4 @@
+pytest-homeassistant-custom-component==0.13.316
+av==16.0.1
+PyTurboJPEG==1.8.0
+ha-ffmpeg==3.2.2

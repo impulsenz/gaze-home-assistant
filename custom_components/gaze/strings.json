@@ -1,0 +1,88 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect GAZE",
+        "description": "GAZE's cameras appear in Home Assistant with live video, and its alerts in the media browser.",
+        "data": {
+          "host": "Address",
+          "port": "Port",
+          "token": "API token",
+          "verify_ssl": "Check the certificate"
+        },
+        "data_description": {
+          "host": "The computer GAZE runs on, for example 192.168.1.20.",
+          "port": "The port in GAZE's own address, normally 8443.",
+          "token": "In GAZE, open the 👤 menu at the top right, then API tokens. Make one with an administrator account, so that Home Assistant gets live video.",
+          "verify_ssl": "Leave this off for the certificate GAZE makes by itself. Turn it on if you gave GAZE a certificate of your own."
+        }
+      },
+      "reconfigure": {
+        "title": "GAZE's address",
+        "description": "Enter where GAZE is now, and an API token.",
+        "data": {
+          "host": "Address",
+          "port": "Port",
+          "token": "API token",
+          "verify_ssl": "Check the certificate"
+        },
+        "data_description": {
+          "host": "The computer GAZE runs on, for example 192.168.1.20.",
+          "port": "The port in GAZE's own address, normally 8443.",
+          "token": "In GAZE, open the 👤 menu at the top right, then API tokens. Make one with an administrator account, so that Home Assistant gets live video.",
+          "verify_ssl": "Leave this off for the certificate GAZE makes by itself. Turn it on if you gave GAZE a certificate of your own."
+        }
+      },
+      "reauth_confirm": {
+        "title": "GAZE needs a new token",
+        "description": "GAZE doesn't accept the saved API token any more. It may have been removed.",
+        "data": {
+          "token": "API token"
+        },
+        "data_description": {
+          "token": "In GAZE, open the 👤 menu at the top right, then API tokens. Make one with an administrator account, so that Home Assistant gets live video."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "GAZE doesn't answer there. Check the address and the port, and that GAZE is running.",
+      "invalid_auth": "GAZE doesn't accept this token.",
+      "bad_host": "This isn't an address.",
+      "unknown": "Something unexpected went wrong. The log says more."
+    },
+    "abort": {
+      "already_configured": "This GAZE is already connected.",
+      "reauth_successful": "GAZE is connected again.",
+      "reconfigure_successful": "GAZE's address was changed."
+    }
+  },
+  "entity": {
+    "camera": {
+      "sub": {
+        "name": "Low resolution"
+      }
+    }
+  },
+  "exceptions": {
+    "bad_token": {
+      "message": "GAZE doesn't accept the token."
+    },
+    "no_answer": {
+      "message": "{error}"
+    }
+  },
+  "issues": {
+    "streams_off": {
+      "title": "GAZE's live video is switched off",
+      "description": "Home Assistant only gets still pictures from GAZE ({host}). In GAZE, open Settings → Smart home, tick Offer live video streams, and save. This message then goes by itself."
+    },
+    "not_admin": {
+      "title": "GAZE's live video needs an administrator's token",
+      "description": "The token for GAZE ({host}) belongs to an account that isn't an administrator, so Home Assistant only gets still pictures. Make a token with an administrator account in GAZE, then choose Reconfigure on the GAZE integration."
+    },
+    "too_old": {
+      "title": "GAZE needs an update for live video",
+      "description": "GAZE ({host}) doesn't offer live video streams yet, so Home Assistant only gets still pictures. Update GAZE to {version} or newer."
+    }
+  }
+}

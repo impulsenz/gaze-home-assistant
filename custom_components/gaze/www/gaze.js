@@ -57,6 +57,8 @@ const STYLE = `
   .alert span:first-of-type { padding-top: 8px; font-weight: 500; }
   .alert span:last-of-type { padding-bottom: 8px; color: var(--secondary-text-color); font-size: .9em; }
   .none { color: var(--secondary-text-color); margin: 0; }
+  .none a { color: var(--primary-color); }
+  .missing { margin-top: 12px; }
   dialog { border: 0; border-radius: 12px; padding: 12px; width: min(96vw, 1100px); box-sizing: border-box; background: var(--card-background-color); color: var(--primary-text-color); }
   dialog::backdrop { background: rgba(0, 0, 0, .7); }
   dialog video { display: block; width: 100%; max-height: 80vh; background: #000; border-radius: 8px; }`;
@@ -134,7 +136,7 @@ class GazeGroupCard extends GazeCard {
     const one = group.cameras.find((c) => c.id === this.opened) || null, server = group.server;
     const quality = one ? this.quality || this.config.open_quality || server.open_quality : this.config.grid_quality || server.grid_quality;
     const cameras = one ? [one] : group.cameras;
-    const key = JSON.stringify([group.id, one && one.id, quality, cameras.map((c) => [c.id, c.name, c.hd, c.sd]), all.map((g) => [g.id, g.name]), this.config.columns]);
+    const key = JSON.stringify([group.id, one && one.id, quality, cameras.map((c) => [c.id, c.name, c.hd, c.sd]), all.map((g) => [g.id, g.name]), this.config.columns, server.missing]);
     if (key === this.key && !force) return undefined;
     this.key = key;
     const helpers = await window.loadCardHelpers();
@@ -152,7 +154,9 @@ class GazeGroupCard extends GazeCard {
         el('button', { className: 'open', type: 'button', ariaLabel: one ? `Back from ${c.name}` : `Open ${c.name}`, onclick: () => this.open(one ? null : c.id) })));
       return { entity, video, off, box };
     });
-    this.body.replaceChildren(grid);
+    // (Why, and what to do: for administrators.)
+    const missing = !one && !this.config.group && server.missing;
+    this.body.replaceChildren(grid, ...(missing ? [el('p', { className: 'none missing' }, `${missing === 1 ? 'One camera is' : `${missing} cameras are`} missing here. `, el('a', { href: '/config/repairs', textContent: 'See why, and what to do' }))] : []));
     this.follow();
     return undefined;
   }

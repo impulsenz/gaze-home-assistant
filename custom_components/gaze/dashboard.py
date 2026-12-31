@@ -189,6 +189,7 @@ def describe(hass: HomeAssistant, server: GazeCoordinator) -> dict[str, Any]:
         "id": entry_id,
         "name": server.data.name,
         "cameras": cameras,
+        "missing": server.missing,
         "groups": [
             {"id": id_, "name": g["name"], "cameras": g["cameras"]}
             for id_, g in server.data.groups.items()

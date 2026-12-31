@@ -37,6 +37,7 @@ class Gaze:
         self.admin = True
         self.old = False
         self.sharing = True
+        self.limited = None
         self.asked: list[str] = []
         self.cameras = [
             camera("front", "Front door", True, "h264"),
@@ -86,7 +87,12 @@ class Gaze:
                 for c in self.cameras
             ]
             return web.json_response(
-                {"enabled": self.sharing, "port": 8554, "cameras": cams}
+                {
+                    "enabled": self.sharing,
+                    "port": 8554,
+                    "cameras": cams,
+                    "limited": self.limited,
+                }
             )
 
         async def recordings(request: web.Request):

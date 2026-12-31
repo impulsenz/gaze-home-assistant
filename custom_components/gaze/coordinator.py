@@ -31,6 +31,8 @@ type GazeConfigEntry = ConfigEntry[GazeCoordinator]
 ISSUES = ("streams_off", "not_admin", "too_old")
 # Cameras whose video is disabled in Home Assistant: its pages then leave them out without a word.
 DISABLED = "cameras_disabled"
+# The token's account sees only some of GAZE's cameras.
+LIMITED = "limited"
 
 
 @dataclass
@@ -67,6 +69,11 @@ class GazeCoordinator(DataUpdateCoordinator[GazeData]):
         self.client = client
         self.link = GazeLink(hass, self)
         self.pictures = Pictures()
+        # What GAZE says of cameras its token doesn't show: {"account", "cameras": how many}.
+        self._limited: dict[str, Any] | None = None
+        self._without: set[str] = set()
+        # How many cameras the page can't show (Repairs says why).
+        self.missing = 0
 
     def camera_entity(self, camera: str, sub: bool = False) -> str | None:
         """The entity of a camera's video, unless it is disabled here."""
@@ -106,6 +113,33 @@ class GazeCoordinator(DataUpdateCoordinator[GazeData]):
             translation_placeholders=names,
         )
 
+    def _tell_limited(self, cameras: dict[str, dict[str, Any]]) -> None:
+        """Some cameras are missing here: say why, and what to do."""
+        # (GAZE before 1.0.75 doesn't say it, but describes what such cameras have. Twice in a
+        # row: one that was just deleted isn't meant.)
+        now = {d.camera for d in self.link.described.values()} - {"", *cameras}
+        without, self._without = now & self._without, now
+        said = self._limited or {}
+        count = said.get("cameras") or len(without)
+        self.missing = count + len(self.disabled(cameras))
+        issue_id = f"{LIMITED}_{self.config_entry.entry_id}"
+        if not count:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=LIMITED,
+            translation_placeholders={
+                "host": self.client.host,
+                "count": str(count),
+                "account": said.get("account") or "the account that made the token",
+            },
+        )
+
     async def _async_update_data(self) -> GazeData:
         try:
             status = await self.client.status()
@@ -126,6 +160,7 @@ class GazeCoordinator(DataUpdateCoordinator[GazeData]):
             ) from err
         cameras = {c["id"]: c for c in status["cameras"]}
         self._tell_disabled(cameras)
+        self._tell_limited(cameras)
         update = status.get("update") or {}
         return GazeData(
             name=status.get("name") or "GAZE",
@@ -147,6 +182,7 @@ class GazeCoordinator(DataUpdateCoordinator[GazeData]):
         issue, found = None, {}
         try:
             got = await self.client.streams()
+            self._limited = got.get("limited")
             if got.get("enabled"):
                 base = f"rtsp://{self.client.url_host}:{got['port']}/"
                 found = {

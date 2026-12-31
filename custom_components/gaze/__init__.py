@@ -23,7 +23,7 @@ from homeassistant.helpers.typing import ConfigType
 from . import dashboard
 from .api import GazeClient, GazeError, fingerprint
 from .const import CONF_FINGERPRINT, DOMAIN
-from .coordinator import DISABLED, ISSUES, GazeConfigEntry, GazeCoordinator
+from .coordinator import DISABLED, ISSUES, LIMITED, GazeConfigEntry, GazeCoordinator
 from .entity import server_device
 from .link import ISSUE
 from .views import NoticeView, PictureView, VideoView
@@ -97,7 +97,7 @@ async def _changed(hass: HomeAssistant, entry: GazeConfigEntry) -> None:
 
 async def async_unload_entry(hass: HomeAssistant, entry: GazeConfigEntry) -> bool:
     """Disconnect from it."""
-    for name in (*ISSUES, DISABLED, ISSUE):
+    for name in (*ISSUES, DISABLED, LIMITED, ISSUE):
         ir.async_delete_issue(hass, DOMAIN, f"{name}_{entry.entry_id}")
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 

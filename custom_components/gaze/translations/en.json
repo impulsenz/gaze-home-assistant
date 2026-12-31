@@ -135,6 +135,10 @@
           }
         }
       }
+    },
+    "limited": {
+      "title": "Some of GAZE's cameras are missing",
+      "description": "Home Assistant doesn't get the video of all cameras of GAZE ({host}); missing: {count}. The token was made with an account that is limited to certain cameras. In GAZE, open Settings → Users, untick all cameras of {account} (none ticked means all cameras) and save. The cameras then appear here within a minute, and this message goes."
     }
   },
   "options": {

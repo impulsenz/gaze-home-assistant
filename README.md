@@ -84,7 +84,7 @@ Everything GAZE sends over MQTT is now here too, without MQTT. Once the integrat
 
 ## If something doesn't work
 
-Home Assistant's Settings → System → **Repairs** says when something is wrong: live video is switched off, the token doesn't allow it, GAZE is too old, or a camera is disabled in Home Assistant (that one it can put right for you).
+Home Assistant's Settings → System → **Repairs** says when something is wrong: live video is switched off, the token doesn't allow it, GAZE is too old, a camera is disabled in Home Assistant (that one it can put right for you), or the token was made with an account that doesn't see every camera.
 
 No **GAZE** in the sidebar, or an old page after an update: load the page again (Ctrl + F5), or close the app and open it again.
 

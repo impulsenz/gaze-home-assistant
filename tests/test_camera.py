@@ -145,3 +145,25 @@ async def test_disabled(hass: HomeAssistant, gaze, entry) -> None:
     assert registry.async_get("camera.front_door").disabled_by is None
     await again(hass, entry)
     assert issue not in ir.async_get(hass).issues
+
+
+async def test_limited(hass: HomeAssistant, gaze, entry) -> None:
+    """The token's account doesn't see every camera: a repair says so, and goes when it does."""
+    issue = (DOMAIN, f"limited_{entry.entry_id}")
+    gaze.limited = {"account": "anna", "cameras": 2}
+    await again(hass, entry)
+    told = ir.async_get(hass).issues[issue].translation_placeholders
+    assert (told["account"], told["count"]) == ("anna", "2")
+    assert entry.runtime_data.missing == 2
+    gaze.limited = None
+    await again(hass, entry)
+    assert issue not in ir.async_get(hass).issues
+    # An older GAZE doesn't say it, but tells of the camera's sensors. (Once can be one just deleted.)
+    away = gaze.cameras.pop(0)
+    await again(hass, entry)
+    assert issue not in ir.async_get(hass).issues
+    await again(hass, entry)
+    assert ir.async_get(hass).issues[issue].translation_placeholders["count"] == "1"
+    gaze.cameras.append(away)
+    await again(hass, entry)
+    assert issue not in ir.async_get(hass).issues

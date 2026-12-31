@@ -172,13 +172,13 @@ def describe(hass: HomeAssistant, server: GazeCoordinator) -> dict[str, Any]:
         device = devices.async_get_device({(DOMAIN, f"{entry_id}_{id_}")})
         sd = server.camera_entity(id_, True)
         hd = server.camera_entity(id_) or sd
-        if not device or not hd:
-            continue
         cameras.append(
             {
                 "id": id_,
-                "name": device.name_by_user or cam["name"],
-                "path": device.id,
+                "name": (device and device.name_by_user) or cam["name"],
+                "path": device.id if device else f"camera-{id_}",
+                # (One without video is shown too, and why: never left out without a word.)
+                "without": server.without_video(id_),
                 "hd": hd,
                 "sd": sd or hd,
                 "entities": entities.get(id_, []),

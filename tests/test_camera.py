@@ -4,6 +4,7 @@ import pytest
 
 from custom_components.gaze import async_remove_config_entry_device
 from custom_components.gaze.const import DOMAIN
+from custom_components.gaze.dashboard import describe
 from custom_components.gaze.repairs import async_create_fix_flow
 from homeassistant.components.camera import async_get_image, async_get_stream_source
 from homeassistant.core import HomeAssistant
@@ -167,3 +168,31 @@ async def test_limited(hass: HomeAssistant, gaze, entry) -> None:
     gaze.cameras.append(away)
     await again(hass, entry)
     assert issue not in ir.async_get(hass).issues
+
+
+async def test_many(hass: HomeAssistant, gaze, entry) -> None:
+    """Forty cameras, some called the same: each has its video, and the page shows each."""
+    gaze.cameras += [
+        camera(f"c-{n}", f"Camera {n // 2}", n % 3 == 0, "h264") for n in range(40)
+    ]
+    await again(hass, entry)
+    server = entry.runtime_data
+    shown = describe(hass, server)["cameras"]
+    assert len(shown) == 42
+    assert all(c["hd"] and not c["without"] for c in shown)
+    assert len({c["hd"] for c in shown}) == 42
+
+
+async def test_never_left_out(hass: HomeAssistant, gaze, entry) -> None:
+    """A camera without video here is on the page too, and it says why."""
+    registry = er.async_get(hass)
+    registry.async_update_entity(
+        "camera.yard", disabled_by=er.RegistryEntryDisabler.USER
+    )
+    registry.async_remove("camera.front_door")
+    registry.async_remove("camera.front_door_low_resolution")
+    shown = describe(hass, entry.runtime_data)["cameras"]
+    assert [(c["name"], c["hd"], c["without"]) for c in shown] == [
+        ("Front door", None, "none"),
+        ("Yard", None, "disabled"),
+    ]

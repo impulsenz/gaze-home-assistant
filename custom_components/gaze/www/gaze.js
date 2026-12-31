@@ -48,7 +48,7 @@ const STYLE = `
   .tile > .video { position: absolute; inset: 0; }
   .tile > .open { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: none; z-index: 2; }
   .tile > .name { position: absolute; left: 0; right: 0; bottom: 0; padding: 16px 10px 6px; z-index: 1; color: #fff; font-size: .9em; background: linear-gradient(transparent, rgba(0, 0, 0, .6)); pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tile > .off { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: var(--secondary-text-color); }
+  .tile > .off { position: absolute; inset: 0; padding: 8px; display: grid; place-content: center; text-align: center; color: var(--secondary-text-color); }
   button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
   .alerts { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
   .alert { padding: 0; border: 0; border-radius: 8px; overflow: hidden; text-align: left; background: var(--secondary-background-color); color: var(--primary-text-color); }
@@ -136,7 +136,7 @@ class GazeGroupCard extends GazeCard {
     const one = group.cameras.find((c) => c.id === this.opened) || null, server = group.server;
     const quality = one ? this.quality || this.config.open_quality || server.open_quality : this.config.grid_quality || server.grid_quality;
     const cameras = one ? [one] : group.cameras;
-    const key = JSON.stringify([group.id, one && one.id, quality, cameras.map((c) => [c.id, c.name, c.hd, c.sd]), all.map((g) => [g.id, g.name]), this.config.columns, server.missing]);
+    const key = JSON.stringify([group.id, one && one.id, quality, cameras.map((c) => [c.id, c.name, c.hd, c.sd, c.without]), all.map((g) => [g.id, g.name]), this.config.columns, server.missing]);
     if (key === this.key && !force) return undefined;
     this.key = key;
     const helpers = await window.loadCardHelpers();
@@ -147,13 +147,18 @@ class GazeGroupCard extends GazeCard {
     // (As many side by side as make a square, fewer where they would be too small to see.)
     grid.style.gridTemplateColumns = n ? `repeat(${n}, minmax(0, 1fr))` : `repeat(auto-fit, minmax(max(min(100%, 240px), calc((100% - ${(side - 1) * 8}px) / ${side})), 1fr))`;
     this.shown = cameras.map((c) => {
+      if (!c[quality]) {
+        const why = c.without === 'disabled' ? 'Its video is switched off in Home Assistant: see Settings → Repairs' : 'Home Assistant has made no video for this camera: restart it, or reload the GAZE integration';
+        grid.append(el('div', { className: 'tile' }, el('div', { className: 'off', textContent: why }), !one && el('div', { className: 'name', textContent: c.name })));
+        return null;
+      }
       const entity = c[quality], video = helpers.createCardElement({ type: 'picture-entity', entity, camera_view: 'live', show_name: false, show_state: false, aspect_ratio: '16:9', fit_mode: 'contain', tap_action: { action: 'none' }, hold_action: { action: 'none' } });
       video.hass = this._hass;
       const off = el('div', { className: 'off', hidden: true }), box = el('div', { className: 'video' }, video);
       grid.append(el('div', { className: 'tile' }, box, off, !one && el('div', { className: 'name', textContent: c.name }),
         el('button', { className: 'open', type: 'button', ariaLabel: one ? `Back from ${c.name}` : `Open ${c.name}`, onclick: () => this.open(one ? null : c.id) })));
       return { entity, video, off, box };
-    });
+    }).filter(Boolean);
     // (Why, and what to do: for administrators.)
     const missing = !one && !this.config.group && server.missing;
     this.body.replaceChildren(grid, ...(missing ? [el('p', { className: 'none missing' }, `${missing === 1 ? 'One camera is' : `${missing} cameras are`} missing here. `, el('a', { href: '/config/repairs', textContent: 'See why, and what to do' }))] : []));
@@ -305,7 +310,7 @@ class GazeCameraCard extends GazeGroupCard {
     await super.draw(force);
   }
 
-  open() { more(this, this.shown[0].entity); }
+  open() { if (this.shown.length) more(this, this.shown[0].entity); }
 
   single(group, one, quality) { return super.single(group, one, quality).slice(1, -1); }
 }

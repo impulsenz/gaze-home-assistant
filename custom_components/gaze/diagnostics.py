@@ -34,9 +34,11 @@ async def async_get_config_entry_diagnostics(
                 "recorder": (c.get("recorder") or {}).get("state"),
                 "codec": ((c.get("info") or {}).get("main") or {}).get("codec"),
                 "live_video": bool(server.data.streams.get(id_)),
+                "not_shown": server.without_video(id_),
             }
             for id_, c in server.data.cameras.items()
         ],
-        "groups": len(server.data.groups),
+        "cameras_kept_back": server.missing,
+        "groups": [len(g["cameras"]) for g in server.data.groups.values()],
         "entities": Counter(d.kind for d in server.link.described.values()),
     }

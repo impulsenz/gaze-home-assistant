@@ -72,13 +72,20 @@ class GazeCoordinator(DataUpdateCoordinator[GazeData]):
         # What GAZE says of cameras its token doesn't show: {"account", "cameras": how many}.
         self._limited: dict[str, Any] | None = None
         self._without: set[str] = set()
-        # How many cameras the page can't show (Repairs says why).
+        # How many cameras GAZE has that it doesn't show here (Repairs says why).
         self.missing = 0
 
     def camera_entity(self, camera: str, sub: bool = False) -> str | None:
         """The entity of a camera's video, unless it is disabled here."""
         entry = self._video(camera, sub)
         return entry.entity_id if entry and not entry.disabled_by else None
+
+    def without_video(self, camera: str) -> str:
+        """Why the page has no video of a camera: "" (it has), "disabled" here, or "none" was made."""
+        found = [e for sub in (False, True) if (e := self._video(camera, sub))]
+        if any(not e.disabled_by for e in found):
+            return ""
+        return "disabled" if found else "none"
 
     def _video(self, camera: str, sub: bool) -> er.RegistryEntry | None:
         uid = f"{self.config_entry.entry_id}_{camera}_{'sub' if sub else 'main'}"
@@ -121,7 +128,7 @@ class GazeCoordinator(DataUpdateCoordinator[GazeData]):
         without, self._without = now & self._without, now
         said = self._limited or {}
         count = said.get("cameras") or len(without)
-        self.missing = count + len(self.disabled(cameras))
+        self.missing = count
         issue_id = f"{LIMITED}_{self.config_entry.entry_id}"
         if not count:
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)

@@ -7,7 +7,7 @@ Brings the cameras of a [GAZE](https://github.com/impulsenz/Gaze) recorder into 
 
 Cameras you add in GAZE appear by themselves. A camera that is off, or private, in GAZE is *unavailable* here.
 
-Motion, people, vehicles, the siren, pan and tilt, Home / Away and the computer's readings are not part of this integration. GAZE sends those to Home Assistant over MQTT (in GAZE: Settings → Smart home), and both work side by side.
+Motion, people, vehicles, speaking through a camera, pan and tilt, Home / Away and the computer's readings are not part of this integration. GAZE sends those to Home Assistant over MQTT (in GAZE: Settings → Smart home), and both work side by side.
 
 ## What you need
 

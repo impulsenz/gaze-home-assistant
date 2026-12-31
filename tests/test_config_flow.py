@@ -49,7 +49,15 @@ async def test_connect(hass: HomeAssistant, gaze) -> None:
         assert flow["errors"] == errors
     flow = await hass.config_entries.flow.async_configure(flow["flow_id"], data)
     assert flow["type"] is FlowResultType.CREATE_ENTRY
-    assert flow["title"] == "Home GAZE" and flow["data"] == data
+    assert (
+        flow["title"] == "Home GAZE"
+        and {
+            **data,
+            "fingerprint": flow["data"]["fingerprint"],
+        }
+        == flow["data"]
+    )
+    assert flow["data"]["fingerprint"]
     await hass.async_block_till_done()
     flow = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_USER}, data=data

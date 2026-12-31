@@ -2,16 +2,19 @@
 
 Brings the cameras of a [GAZE](https://github.com/impulsenz/Gaze) recorder into Home Assistant:
 
-* **Live video** of every camera, at its full frame rate and with sound. Each camera has an entity in full quality, and one in low resolution if the camera has a second stream (better for dashboards with many cameras).
-* **Alerts** in the media browser: by camera and day, with their picture and video.
+* **A GAZE page in the sidebar**, made for you: the cameras live, what is going on at each of them, alerts with their videos, statistics, and the computer GAZE runs on. You can change it like any dashboard.
+* **Live video** of every camera, at its full frame rate and with sound. Each camera has an entity in full quality (HD), and one in standard quality if the camera has a second stream.
+* **Your camera groups** from GAZE, each as one feed. Click a camera in it, and that camera opens by itself.
+* **Alerts on your phone**, through the Home Assistant app: with a picture, and that camera live when you tap it.
+* **States for your automations**: motion, people (also who they are), vehicles, parcels, sounds, learned states, number plates, counts and statistics, and how busy GAZE's computer is.
+* **Controls**: Home / Away / Night, making a camera private, its siren, speaking through it, and turning, zooming and its presets.
+* **Alerts in the media browser**: by camera and day.
 
-Cameras you add in GAZE appear by themselves. A camera that is off, or private, in GAZE is *unavailable* here.
-
-Motion, people (also who they are), vehicles, parcels, sounds, the siren, making a camera private, speaking through a camera, pan and tilt, Home / Away and the computer's readings are not part of this integration. GAZE sends those to Home Assistant over MQTT (in GAZE: Settings → Smart home), and both work side by side.
+What you add in GAZE appears by itself, and what you remove goes. A camera that is off, or private, in GAZE is *unavailable* here.
 
 ## What you need
 
-* GAZE 1.0.73 or newer. With an older one you get still pictures instead of live video.
+* GAZE 1.0.74 or newer. With an older one you get the cameras and their alerts, and a note under Settings → System → Repairs that says so.
 * Home Assistant 2025.6 or newer.
 * Home Assistant must be able to reach the computer GAZE runs on (ports 8443 and 8554).
 
@@ -27,27 +30,65 @@ Without HACS: copy the folder `custom_components/gaze` into the folder `custom_c
 
 ## Set up
 
-In GAZE:
-
-1. Settings → Smart home → **Live video streams**: tick *Offer live video streams*, and save.
-2. 👤 menu (top right) → **API tokens**: make one with an administrator account, and copy it.
+In GAZE, signed in as an administrator: 👤 menu (top right) → **API tokens** → make one **For Home Assistant**, and copy it.
 
 In Home Assistant:
 
 1. Settings → Devices & services → **Add integration** → **GAZE**.
 2. Enter the address of the computer GAZE runs on, and the token. The port is normally 8443. Leave *Check the certificate* off, unless you gave GAZE a certificate of your own.
+3. Tick the phones that are to get GAZE's alerts. (Only phones with the Home Assistant app are listed.)
+
+**GAZE** is now in the sidebar.
+
+## Choose what you like
+
+Settings → Devices & services → GAZE → **Configure** (⚙):
+
+* **Phones** that get the alerts. *Which* alerts, for which camera and in which mode, is chosen in GAZE: Settings → Notifications, the *Phone* columns.
+* The **page in the sidebar**, and what is on it.
+* **Standard or HD** video: for several cameras at once, and for one that is opened.
+
+### Change the page
+
+On the GAZE page: ✏️ (top right) → ⋮ → **Take control**. From then on it is yours: move, add and remove whatever you like. It then no longer changes by itself when you add a camera in GAZE. To go back to the page that fills itself: ✏️ → ⋮ → *Raw configuration editor*, replace all of it by
+
+```yaml
+strategy:
+  type: custom:gaze
+```
+
+### Cards for your own dashboards
+
+Under *Add card*:
+
+* **GAZE group**: a group of cameras live. A click opens one of them, another goes back. You choose the group, standard or HD, and how many cameras are side by side.
+* **GAZE alerts**: the newest alerts, of one camera or all. A click plays the video.
+
+## If you used MQTT before
+
+Everything GAZE sends over MQTT is now here too, without MQTT. Once the integration works, switch MQTT off in GAZE (Settings → Smart home → *MQTT*), or everything is in Home Assistant twice. The names of the entities can differ from the ones MQTT made, so look over your automations.
+
+## Security
+
+* **The token** made *For Home Assistant* opens only what this integration needs: what you see here, and the controls above. It can't read or change GAZE's settings or accounts, or delete anything. It stays in Home Assistant: browsers and phones never get it. Remove it in GAZE to cut the connection.
+* **GAZE's certificate is remembered** when you connect. If something else ever answers at that address, it doesn't get the token, and Home Assistant asks you.
+* **Everyone who can sign in to your Home Assistant** can see the cameras in it, as with any camera there. Give accounts only to people who may.
+* **Pictures in notifications** are fetched from your own Home Assistant, by an address that can't be guessed and works for a day. The text of a notification travels through Apple's or Google's service, as with every app.
+* **Live video crosses your network unencrypted** between GAZE and Home Assistant, as with nearly every camera. Each address has a key of its own. Don't open port 8554 or 8443 to the internet: from outside, use Home Assistant's own remote access.
 
 ## Good to know
 
-* The token gives access to GAZE as an administrator. It stays in Home Assistant: the browser and the app never get it. Remove it in GAZE to cut the connection.
-* Live video crosses your network unencrypted, as with nearly every camera. Don't open port 8554 to the internet: from outside, use Home Assistant's own remote access.
-* H.265 video: whether live video in H.265 plays depends on the browser or phone. The low resolution entity is usually H.264. Alerts are converted by GAZE where needed.
+* **Away from home**, notifications and live video work if Home Assistant itself can be reached (Home Assistant Cloud, or your own remote access).
+* **H.265**: whether live video in H.265 plays depends on the browser or phone. If a camera stays black, choose *Standard*, which is usually H.264. Alerts are converted by GAZE where needed.
+* A group's camera entity is one picture that changes a few times a second. On the GAZE page and in the *GAZE group* card each camera is real live video.
 
 ## If something doesn't work
 
-Home Assistant's Settings → System → **Repairs** says when live video is switched off in GAZE, when the token isn't an administrator's, and when GAZE is too old.
+Home Assistant's Settings → System → **Repairs** says when something is wrong: live video is switched off, the token doesn't allow it, or GAZE is too old.
 
-Otherwise [open an issue](https://github.com/impulsenz/gaze-home-assistant/issues) with the log: on the integration's page, ⋮ → *Enable debug logging*, try again, then disable it, and the log downloads. Look through it for anything private before you post it.
+No **GAZE** in the sidebar, or an old page after an update: load the page again (Ctrl + F5), or close the app and open it again.
+
+Otherwise [open an issue](https://github.com/impulsenz/gaze-home-assistant/issues) with the log and the diagnostics (⋮ → *Download diagnostics*; there is nothing private in those). For the log: on the integration's page, ⋮ → *Enable debug logging*, try again, then disable it, and the log downloads. Look through the log for anything private before you post it.
 
 ## Development
 

@@ -1,5 +1,6 @@
 """A stand-in GAZE: https with a certificate it made itself, like the real one."""
 
+import asyncio
 from collections.abc import AsyncGenerator
 from datetime import timedelta
 import ssl
@@ -42,6 +43,12 @@ class Gaze:
             camera("yard", "Yard", False, "hevc"),
         ]
         self.items = []
+        self.groups = [{"id": "g1", "name": "Outside", "cameras": ["yard", "front"]}]
+        self.latest = None
+        # The open line: what is said at its start, and what was heard.
+        self.entities = ENTITIES
+        self.lines: list[web.WebSocketResponse] = []
+        self.heard: list[dict] = []
 
     def app(self) -> web.Application:
         """Its pages."""
@@ -55,7 +62,13 @@ class Gaze:
 
         async def status(_):
             return web.json_response(
-                {"name": "Home GAZE", "version": "1.0.73", "cameras": self.cameras}
+                {
+                    "name": "Home GAZE",
+                    "version": "1.0.74",
+                    "cameras": self.cameras,
+                    "dashboard": {"groups": self.groups},
+                    "update": self.latest,
+                }
             )
 
         async def streams(_):
@@ -111,14 +124,74 @@ class Gaze:
                 body=b"jpeg " + request.query["q"].encode(), content_type="image/jpeg"
             )
 
+        async def home(request: web.Request):
+            if self.old:
+                raise web.HTTPNotFound
+            line = web.WebSocketResponse()
+            await line.prepare(request)
+            await line.send_json({"entities": self.entities})
+            self.lines.append(line)
+            async for msg in line:
+                self.heard.append(msg.json())
+            self.lines.remove(line)
+            return line
+
+        async def overview(request: web.Request):
+            return web.Response(
+                body=b"all " + request.query["cams"].encode(), content_type="image/jpeg"
+            )
+
         app = web.Application(middlewares=[signed_in])
         app.router.add_get("/api/status", status)
         app.router.add_get("/api/streams", streams)
+        app.router.add_get("/api/home/ws", home)
+        app.router.add_get("/overview.jpg", overview)
         app.router.add_get("/api/recordings", recordings)
         app.router.add_get("/media/{cam}/events/{name}", file)
         app.router.add_get("/media/{cam}/play/{kind}/{name}", file)
         app.router.add_get("/live/{cam}/frame.jpg", frame)
         return app
+
+    async def say(self, hass: HomeAssistant, *messages: dict) -> None:
+        """Send something over the open line, and have it heard."""
+        for msg in messages:
+            await self.lines[-1].send_json(msg)
+        await settled(hass)
+
+
+async def settled(hass: HomeAssistant) -> None:
+    """What was sent over a real connection has arrived."""
+    for _ in range(5):
+        await asyncio.sleep(0.01)
+        await hass.async_block_till_done()
+
+
+def thing(kind: str, camera: str, key: str, name: str, **config) -> dict:
+    """Something GAZE has, as it describes it."""
+    at = f"gaze/{camera or 'x'}/{key}"
+    return {
+        "kind": kind,
+        "camera": camera,
+        "key": key,
+        "config": {"name": name, "state_topic": at, **config},
+    }
+
+
+def acts(kind: str, camera: str, key: str, name: str, **config) -> dict:
+    """The same, for something that can be done."""
+    at = f"gaze/{camera or 'x'}/{key}"
+    return thing(kind, camera, key, name, command_topic=f"{at}/set", **config)
+
+
+ENTITIES = [
+    thing("binary_sensor", "front", "motion", "Motion", device_class="motion"),
+    thing("sensor", "front", "person_count", "Person count"),
+    acts("switch", "front", "private", "Private"),
+    acts("siren", "front", "siren", "Siren"),
+    acts("button", "front", "ptz_left", "Turn left", payload_press="left"),
+    acts("text", "front", "say", "Say", max=200),
+    acts("select", "", "mode", "Mode", options=["home", "away", "night"]),
+]
 
 
 def camera(id_: str, name: str, sub: bool, codec: str) -> dict:
@@ -188,7 +261,7 @@ async def gaze(
 ) -> AsyncGenerator[Gaze]:
     """The stand-in, running."""
     server = Gaze()
-    runner = web.AppRunner(server.app())
+    runner = web.AppRunner(server.app(), shutdown_timeout=0.2)
     await runner.setup()
     context = await hass.async_add_executor_job(own_certificate, tmp_path)
     site = web.TCPSite(runner, "127.0.0.1", 0, ssl_context=context)
@@ -214,5 +287,5 @@ async def entry(hass: HomeAssistant, gaze: Gaze) -> MockConfigEntry:
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    await settled(hass)
     return entry

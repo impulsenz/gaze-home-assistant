@@ -7,7 +7,7 @@ target-version = "py313"
 
 [tool.ruff.lint]
 select = ["ASYNC", "B", "E", "F", "I", "PL", "RUF", "S", "SIM", "UP", "W"]
-ignore = ["ASYNC109", "E501", "PLR2004", "PLR0911", "PLR0913", "RUF001", "RUF002", "RUF012"]
+ignore = ["ASYNC109", "E501", "PLR2004", "PLR0911", "PLR0913", "PLR0917", "RUF001", "RUF002", "RUF012"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["PLC0415", "PLR2004", "S101", "S105"]

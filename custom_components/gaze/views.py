@@ -57,6 +57,22 @@ async def pass_on(
         got.close()
 
 
+class NoticeView(HomeAssistantView):
+    """The picture of a notification on a phone."""
+
+    url = "/api/gaze/{entry_id}/notice/{name}"
+    name = "api:gaze:notice"
+
+    async def get(
+        self, request: web.Request, entry_id: str, name: str
+    ) -> web.StreamResponse:
+        """It is still there."""
+        picture = coordinator_of(request, entry_id).pictures.get(name)
+        if not picture:
+            return web.Response(status=HTTPStatus.NOT_FOUND)
+        return web.Response(body=picture, content_type="image/jpeg")
+
+
 class PictureView(HomeAssistantView):
     """The picture of an alert."""
 
@@ -100,12 +116,13 @@ class VideoView(HomeAssistantView):
         clip = play["kind"] == "clip"
         file = part(play["name"])
         info = server.data.cameras.get(camera, {}).get("info") or {}
-        h264 = (info.get("main") or {}).get("codec") in ("h264", None)
+        h264 = (info.get("main") or {}).get("codec") == "h264"
         if clip and h264:
             return await pass_on(
                 request, server, f"/media/{part(camera)}/events/{file}", {}
             )
-        # H.265, which many browsers can't play, is converted by GAZE. From a long
+        # H.265, which many browsers can't play, is converted by GAZE (also if the camera
+        # is off, so that it isn't known what it sends). From a long
         # recording only the alert is taken.
         params = {"t": f"{play['offset']:.1f}"}
         if not clip:

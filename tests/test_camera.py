@@ -23,6 +23,8 @@ async def test_cameras(hass: HomeAssistant, gaze, entry) -> None:
     assert sorted(hass.states.async_entity_ids("camera")) == [
         "camera.front_door",
         "camera.front_door_low_resolution",
+        "camera.home_gaze_all_cameras",
+        "camera.home_gaze_outside",
         "camera.yard",
     ]
     assert hass.states.get("camera.front_door").state == "recording"
@@ -82,7 +84,7 @@ async def test_without_streams(
     for k, v in change.items():
         setattr(gaze, k, v)
     await again(hass, entry)
-    assert [i for _, i in ir.async_get(hass).issues] == [f"{issue}_{entry.entry_id}"]
+    assert (DOMAIN, f"{issue}_{entry.entry_id}") in ir.async_get(hass).issues
     assert await async_get_stream_source(hass, "camera.front_door") is None
     assert (await async_get_image(hass, "camera.front_door")).content == b"jpeg main"
     for k, v in before.items():
@@ -98,3 +100,19 @@ async def test_unload(hass: HomeAssistant, gaze, entry) -> None:
     await again(hass, entry)
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert not [i for d, i in ir.async_get(hass).issues if d == DOMAIN]
+
+
+async def test_groups(hass: HomeAssistant, gaze, entry) -> None:
+    """GAZE's groups: one picture of the cameras that are on, and which those are."""
+    outside = hass.states.get("camera.home_gaze_outside")
+    assert outside.attributes["cameras"] == ["camera.yard", "camera.front_door"]
+    image = await async_get_image(hass, "camera.home_gaze_outside")
+    assert image.content == b"all yard,front"
+    gaze.cameras[1]["enabled"] = False
+    gaze.groups = [{"id": "g2", "name": "Shed", "cameras": ["front", "gone"]}]
+    await again(hass, entry)
+    assert hass.states.get("camera.home_gaze_outside") is None
+    image = await async_get_image(hass, "camera.home_gaze_shed")
+    assert image.content == b"all front"
+    image = await async_get_image(hass, "camera.home_gaze_all_cameras")
+    assert image.content == b"all front"

@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect GAZE",
-        "description": "GAZE's cameras appear in Home Assistant with live video, and its alerts in the media browser.",
+        "description": "GAZE's cameras, sensors and alerts appear in Home Assistant, with a page of their own in the sidebar.",
         "data": {
           "host": "Address",
           "port": "Port",
@@ -13,8 +13,8 @@
         "data_description": {
           "host": "The computer GAZE runs on, for example 192.168.1.20.",
           "port": "The port in GAZE's own address, normally 8443.",
-          "token": "In GAZE, open the 👤 menu at the top right, then API tokens. Make one with an administrator account, so that Home Assistant gets live video.",
-          "verify_ssl": "Leave this off for the certificate GAZE makes by itself. Turn it on if you gave GAZE a certificate of your own."
+          "token": "In GAZE, open the 👤 menu at the top right, then API tokens. As an administrator, make one \"For Home Assistant\": it can't change GAZE's settings or delete footage.",
+          "verify_ssl": "Leave this off for the certificate GAZE makes by itself: Home Assistant remembers it, and asks you if it ever changes. Turn it on if you gave GAZE a certificate of your own."
         }
       },
       "reconfigure": {
@@ -29,8 +29,8 @@
         "data_description": {
           "host": "The computer GAZE runs on, for example 192.168.1.20.",
           "port": "The port in GAZE's own address, normally 8443.",
-          "token": "In GAZE, open the 👤 menu at the top right, then API tokens. Make one with an administrator account, so that Home Assistant gets live video.",
-          "verify_ssl": "Leave this off for the certificate GAZE makes by itself. Turn it on if you gave GAZE a certificate of your own."
+          "token": "In GAZE, open the 👤 menu at the top right, then API tokens. As an administrator, make one \"For Home Assistant\": it can't change GAZE's settings or delete footage.",
+          "verify_ssl": "Leave this off for the certificate GAZE makes by itself: Home Assistant remembers it, and asks you if it ever changes. Turn it on if you gave GAZE a certificate of your own."
         }
       },
       "reauth_confirm": {
@@ -40,8 +40,22 @@
           "token": "API token"
         },
         "data_description": {
-          "token": "In GAZE, open the 👤 menu at the top right, then API tokens. Make one with an administrator account, so that Home Assistant gets live video."
+          "token": "In GAZE, open the 👤 menu at the top right, then API tokens. As an administrator, make one \"For Home Assistant\": it can't change GAZE's settings or delete footage."
         }
+      },
+      "phones": {
+        "title": "Alerts on your phone",
+        "description": "GAZE's alerts can come through the Home Assistant app: with the picture, and a tap opens the camera live. Which alerts is chosen in GAZE, in the Phone columns of Settings → Notifications.",
+        "data": {
+          "phones": "Phones and tablets"
+        },
+        "data_description": {
+          "phones": "Those with the Home Assistant app. You can change this later under Configure."
+        }
+      },
+      "certificate": {
+        "title": "GAZE has another certificate",
+        "description": "The GAZE at {host} answers with another certificate than when you connected it. That is normal after GAZE was installed anew, or moved to another computer.\n\nIf you did neither, something else may be answering in its place: close this window, and look at the computer GAZE runs on first.\n\nPress Submit if it is your GAZE."
       }
     },
     "error": {
@@ -60,6 +74,23 @@
     "camera": {
       "sub": {
         "name": "Low resolution"
+      },
+      "all": {
+        "name": "All cameras"
+      }
+    },
+    "update": {
+      "gaze": {
+        "name": "Update"
+      }
+    },
+    "select": {
+      "mode": {
+        "state": {
+          "home": "Home",
+          "away": "Away",
+          "night": "Night"
+        }
       }
     }
   },
@@ -69,12 +100,18 @@
     },
     "no_answer": {
       "message": "{error}"
+    },
+    "other_certificate": {
+      "message": "GAZE has another certificate than when it was connected."
+    },
+    "not_connected": {
+      "message": "GAZE isn't connected at the moment."
     }
   },
   "issues": {
     "streams_off": {
       "title": "GAZE's live video is switched off",
-      "description": "Home Assistant only gets still pictures from GAZE ({host}). In GAZE, open Settings → Smart home, tick Offer live video streams, and save. This message then goes by itself."
+      "description": "Home Assistant only gets still pictures from GAZE ({host}). Update GAZE to 1.0.74 or newer, where live video is always on. With 1.0.73: open Settings → Smart home, tick Offer live video streams, and save. This message then goes by itself."
     },
     "not_admin": {
       "title": "GAZE's live video needs an administrator's token",
@@ -83,6 +120,46 @@
     "too_old": {
       "title": "GAZE needs an update for live video",
       "description": "GAZE ({host}) doesn't offer live video streams yet, so Home Assistant only gets still pictures. Update GAZE to {version} or newer."
+    },
+    "needs_update": {
+      "title": "GAZE needs an update for its sensors and alerts",
+      "description": "GAZE ({host}) only gives Home Assistant its cameras. Update it to {version} or newer to get motion, people, alerts on your phone and everything else too. This message then goes by itself."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "GAZE",
+        "data": {
+          "phones": "Send alerts to",
+          "sidebar": "GAZE in the sidebar",
+          "grid_quality": "Video when several cameras are shown",
+          "open_quality": "Video when one camera is opened",
+          "show": "Also on the GAZE page"
+        },
+        "data_description": {
+          "phones": "Phones and tablets with the Home Assistant app. Which alerts is chosen in GAZE, in the Phone columns of Settings → Notifications.",
+          "sidebar": "A page with your cameras, their states, alerts and statistics.",
+          "grid_quality": "Standard is lighter for the phone, the network and GAZE.",
+          "open_quality": "High in H.265 doesn't play in every browser: choose standard if a camera stays black."
+        }
+      }
+    }
+  },
+  "selector": {
+    "quality": {
+      "options": {
+        "sd": "Standard",
+        "hd": "High (HD)"
+      }
+    },
+    "show": {
+      "options": {
+        "states": "States: motion, who is there, learned states",
+        "alerts": "Alerts",
+        "statistics": "Statistics",
+        "system": "System: the computer and its drives"
+      }
     }
   }
 }

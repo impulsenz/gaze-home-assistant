@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
+import hashlib
 from typing import Any
 from urllib.parse import quote
 
 import aiohttp
+
+from homeassistant.util.ssl import get_default_no_verify_context
 
 TIMEOUT = aiohttp.ClientTimeout(total=20)
 # Every kind of alert GAZE has (without a list it would send its recordings too).
@@ -24,12 +28,32 @@ class GazeAuthError(GazeError):
     """The token isn't valid (any more)."""
 
 
+class GazeCertificateError(GazeError):
+    """Its certificate isn't the one it had when it was connected."""
+
+
 class GazeForbidden(GazeError):
     """The token's account may not do this."""
 
 
 class GazeNotFound(GazeError):
     """GAZE doesn't have this."""
+
+
+async def fingerprint(host: str, port: int) -> str:
+    """The SHA-256 of the certificate that GAZE answers with."""
+    try:
+        async with asyncio.timeout(15):
+            _, writer = await asyncio.open_connection(
+                host, port, ssl=get_default_no_verify_context()
+            )
+    except (OSError, TimeoutError) as err:
+        raise GazeError(f"GAZE doesn't answer: {err}") from err
+    try:
+        cert = writer.get_extra_info("ssl_object").getpeercert(binary_form=True)
+    finally:
+        writer.close()
+    return hashlib.sha256(cert).hexdigest()
 
 
 class GazeClient:
@@ -42,15 +66,22 @@ class GazeClient:
         port: int,
         token: str,
         verify_ssl: bool,
+        fingerprint: str | None = None,
     ) -> None:
-        """Remember how to reach it."""
+        """Remember how to reach it.
+
+        GAZE makes its certificate by itself, so nobody vouches for it. It has to be the
+        one it had when it was connected (`fingerprint`): the token goes to nobody else.
+        """
         self._session = session
         self.host = host
         # (An IPv6 address stands in brackets.)
         self.url_host = f"[{host}]" if ":" in host else host
         self.base = f"https://{self.url_host}:{port}"
         self._headers = {"Authorization": f"Bearer {token}"}
-        self._ssl = verify_ssl
+        self._ssl: bool | aiohttp.Fingerprint = verify_ssl
+        if not verify_ssl and fingerprint:
+            self._ssl = aiohttp.Fingerprint(bytes.fromhex(fingerprint))
 
     async def open(
         self,
@@ -70,18 +101,32 @@ class GazeClient:
                 # (The token goes to this address and nowhere else.)
                 allow_redirects=False,
             )
+        except aiohttp.ServerFingerprintMismatch as err:
+            raise GazeCertificateError("GAZE has another certificate") from err
         except (aiohttp.ClientError, TimeoutError) as err:
             raise GazeError(f"GAZE doesn't answer: {err}") from err
         if res.status in (200, 206):
             return res
         res.close()
-        if res.status == 401:
-            raise GazeAuthError("GAZE doesn't accept the token")
-        if res.status == 403:
-            raise GazeForbidden("the token's account may not do this")
-        if res.status == 404:
-            raise GazeNotFound(path)
-        raise GazeError(f"GAZE answered {res.status}")
+        raise refused(res.status, path)
+
+    async def listen(self) -> aiohttp.ClientWebSocketResponse:
+        """The web socket on which GAZE tells everything, and is told what to do."""
+        path = "/api/home/ws"
+        try:
+            return await self._session.ws_connect(
+                f"{self.base}{path}",
+                headers=self._headers,
+                ssl=self._ssl,
+                heartbeat=30,
+                max_msg_size=32 * 1024 * 1024,
+            )
+        except aiohttp.ServerFingerprintMismatch as err:
+            raise GazeCertificateError("GAZE has another certificate") from err
+        except aiohttp.WSServerHandshakeError as err:
+            raise refused(err.status, path) from err
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise GazeError(f"GAZE doesn't answer: {err}") from err
 
     async def _json(self, path: str, params: dict[str, str] | None = None) -> Any:
         res = await self.open(path, params)
@@ -105,9 +150,13 @@ class GazeClient:
 
     async def picture(self, camera: str, sub: bool) -> bytes:
         """The newest picture of a camera."""
-        res = await self.open(
+        return await self.bytes(
             f"/live/{part(camera)}/frame.jpg", {"q": "sub" if sub else "main"}
         )
+
+    async def bytes(self, path: str, params: dict[str, str] | None = None) -> bytes:
+        """A whole file: a picture."""
+        res = await self.open(path, params)
         try:
             return await res.read()
         except (aiohttp.ClientError, TimeoutError) as err:
@@ -131,6 +180,17 @@ class GazeClient:
             },
         )
         return [i for i in items if i.get("event")]
+
+
+def refused(status: int, path: str) -> GazeError:
+    """What an answer that isn't one means."""
+    if status == 401:
+        return GazeAuthError("GAZE doesn't accept the token")
+    if status == 403:
+        return GazeForbidden("the token's account may not do this")
+    if status == 404:
+        return GazeNotFound(path)
+    return GazeError(f"GAZE answered {status}")
 
 
 def part(value: str) -> str:

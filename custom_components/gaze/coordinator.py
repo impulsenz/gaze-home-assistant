@@ -9,11 +9,20 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import GazeAuthError, GazeClient, GazeError, GazeForbidden, GazeNotFound
+from .api import (
+    GazeAuthError,
+    GazeCertificateError,
+    GazeClient,
+    GazeError,
+    GazeForbidden,
+    GazeNotFound,
+)
 from .const import DOMAIN, SCAN_INTERVAL, STREAMS_SINCE
+from .link import GazeLink
+from .phones import Pictures
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -31,6 +40,10 @@ class GazeData:
     cameras: dict[str, dict[str, Any]]
     # Camera id → {"main": address, "sub": address or None}.
     streams: dict[str, dict[str, str | None]]
+    # The groups of cameras made in GAZE: id → {"name", "cameras": [ids]}.
+    groups: dict[str, dict[str, Any]]
+    # A newer version, if there is one.
+    newer: str | None
 
 
 class GazeCoordinator(DataUpdateCoordinator[GazeData]):
@@ -50,6 +63,13 @@ class GazeCoordinator(DataUpdateCoordinator[GazeData]):
             update_interval=SCAN_INTERVAL,
         )
         self.client = client
+        self.link = GazeLink(hass, self)
+        self.pictures = Pictures()
+
+    def camera_entity(self, camera: str, sub: bool = False) -> str | None:
+        """The entity of a camera's video."""
+        uid = f"{self.config_entry.entry_id}_{camera}_{'sub' if sub else 'main'}"
+        return er.async_get(self.hass).async_get_entity_id("camera", DOMAIN, uid)
 
     async def _async_update_data(self) -> GazeData:
         try:
@@ -59,17 +79,31 @@ class GazeCoordinator(DataUpdateCoordinator[GazeData]):
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="bad_token"
             ) from err
+        except GazeCertificateError as err:
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN, translation_key="other_certificate"
+            ) from err
         except GazeError as err:
             raise UpdateFailed(
                 translation_domain=DOMAIN,
                 translation_key="no_answer",
                 translation_placeholders={"error": str(err)},
             ) from err
+        cameras = {c["id"]: c for c in status["cameras"]}
+        update = status.get("update") or {}
         return GazeData(
             name=status.get("name") or "GAZE",
             version=status.get("version", ""),
-            cameras={c["id"]: c for c in status["cameras"]},
+            cameras=cameras,
             streams=streams,
+            groups={
+                g["id"]: {
+                    "name": g["name"],
+                    "cameras": [c for c in g["cameras"] if c in cameras],
+                }
+                for g in (status.get("dashboard") or {}).get("groups") or []
+            },
+            newer=update.get("latest") if update.get("available") else None,
         )
 
     async def _streams(self) -> dict[str, dict[str, str | None]]:

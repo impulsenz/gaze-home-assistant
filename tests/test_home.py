@@ -12,7 +12,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
-from .conftest import ENTITIES, TOKEN, alert, settled
+from .conftest import ENTITIES, TOKEN, alert, camera, settled
 
 NOTICE = {
     "title": "Person",
@@ -54,6 +54,18 @@ async def test_private_at_once(hass: HomeAssistant, gaze, entry) -> None:
     """A camera made private has no picture from that moment."""
     await gaze.say(hass, {"topic": "gaze/front/private", "value": "ON"})
     assert state(hass, "camera.front_door") == "unavailable"
+
+
+async def test_private_at_once_whatever_its_id(
+    hass: HomeAssistant, gaze, entry
+) -> None:
+    """In a topic the id "back-door" is "back_door"."""
+    gaze.cameras.append(camera("back-door", "Back door", False, "h264"))
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert state(hass, "camera.back_door") == "recording"
+    await gaze.say(hass, {"topic": "gaze/back_door/private", "value": "ON"})
+    assert state(hass, "camera.back_door") == "unavailable"
 
 
 @pytest.mark.parametrize(

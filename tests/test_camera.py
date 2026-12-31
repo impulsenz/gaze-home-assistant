@@ -4,10 +4,15 @@ import pytest
 
 from custom_components.gaze import async_remove_config_entry_device
 from custom_components.gaze.const import DOMAIN
+from custom_components.gaze.repairs import async_create_fix_flow
 from homeassistant.components.camera import async_get_image, async_get_stream_source
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import device_registry as dr, issue_registry as ir
+from homeassistant.helpers import (
+    device_registry as dr,
+    entity_registry as er,
+    issue_registry as ir,
+)
 
 from .conftest import camera
 
@@ -116,3 +121,27 @@ async def test_groups(hass: HomeAssistant, gaze, entry) -> None:
     assert image.content == b"all front"
     image = await async_get_image(hass, "camera.home_gaze_all_cameras")
     assert image.content == b"all front"
+
+
+async def test_disabled(hass: HomeAssistant, gaze, entry) -> None:
+    """A camera without any video here because that is disabled: a repair says so, and switches it on."""
+    registry, issue = er.async_get(hass), (DOMAIN, f"cameras_disabled_{entry.entry_id}")
+    off = er.RegistryEntryDisabler.USER
+    # (One quality of two is a choice.)
+    registry.async_update_entity("camera.front_door", disabled_by=off)
+    await again(hass, entry)
+    assert issue not in ir.async_get(hass).issues
+    registry.async_update_entity("camera.front_door_low_resolution", disabled_by=off)
+    await again(hass, entry)
+    told = ir.async_get(hass).issues[issue]
+    assert told.is_fixable and told.translation_placeholders == {
+        "cameras": "Front door"
+    }
+    flow = await async_create_fix_flow(hass, issue[1], told.data)
+    flow.hass, flow.data = hass, told.data
+    assert (await flow.async_step_init())["type"] == "form"
+    assert registry.async_get("camera.front_door").disabled_by
+    assert (await flow.async_step_confirm({}))["type"] == "create_entry"
+    assert registry.async_get("camera.front_door").disabled_by is None
+    await again(hass, entry)
+    assert issue not in ir.async_get(hass).issues

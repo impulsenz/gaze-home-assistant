@@ -29,6 +29,8 @@ _LOGGER = logging.getLogger(__name__)
 type GazeConfigEntry = ConfigEntry[GazeCoordinator]
 
 ISSUES = ("streams_off", "not_admin", "too_old")
+# Cameras whose video is disabled in Home Assistant: its pages then leave them out without a word.
+DISABLED = "cameras_disabled"
 
 
 @dataclass
@@ -67,9 +69,42 @@ class GazeCoordinator(DataUpdateCoordinator[GazeData]):
         self.pictures = Pictures()
 
     def camera_entity(self, camera: str, sub: bool = False) -> str | None:
-        """The entity of a camera's video."""
+        """The entity of a camera's video, unless it is disabled here."""
+        entry = self._video(camera, sub)
+        return entry.entity_id if entry and not entry.disabled_by else None
+
+    def _video(self, camera: str, sub: bool) -> er.RegistryEntry | None:
         uid = f"{self.config_entry.entry_id}_{camera}_{'sub' if sub else 'main'}"
-        return er.async_get(self.hass).async_get_entity_id("camera", DOMAIN, uid)
+        registry = er.async_get(self.hass)
+        entity_id = registry.async_get_entity_id("camera", DOMAIN, uid)
+        return registry.async_get(entity_id) if entity_id else None
+
+    def disabled(self, cameras: dict[str, dict[str, Any]]) -> dict[str, list[str]]:
+        """Cameras with no video here because it is disabled: name → entities."""
+        out = {}
+        for id_, cam in cameras.items():
+            found = [e for sub in (False, True) if (e := self._video(id_, sub))]
+            if found and all(e.disabled_by for e in found):
+                out[cam.get("name", id_)] = [e.entity_id for e in found]
+        return out
+
+    def _tell_disabled(self, cameras: dict[str, dict[str, Any]]) -> None:
+        entry_id = self.config_entry.entry_id
+        issue_id = f"{DISABLED}_{entry_id}"
+        if not (off := self.disabled(cameras)):
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+            return
+        names = {"cameras": ", ".join(off)}
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            issue_id,
+            data={"entry_id": entry_id, **names},
+            is_fixable=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=DISABLED,
+            translation_placeholders=names,
+        )
 
     async def _async_update_data(self) -> GazeData:
         try:
@@ -90,6 +125,7 @@ class GazeCoordinator(DataUpdateCoordinator[GazeData]):
                 translation_placeholders={"error": str(err)},
             ) from err
         cameras = {c["id"]: c for c in status["cameras"]}
+        self._tell_disabled(cameras)
         update = status.get("update") or {}
         return GazeData(
             name=status.get("name") or "GAZE",

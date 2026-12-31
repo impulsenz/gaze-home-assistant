@@ -188,7 +188,8 @@ class GazeGroup(CoordinatorEntity[GazeCoordinator], Camera):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Its cameras' own entities, for a click to open."""
-        found = (self.coordinator.camera_entity(c) for c in self._cameras)
+        of = self.coordinator.camera_entity
+        found = (of(c) or of(c, True) for c in self._cameras)
         return {"cameras": [e for e in found if e]}
 
     async def async_camera_image(

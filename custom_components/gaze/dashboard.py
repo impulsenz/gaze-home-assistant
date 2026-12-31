@@ -170,7 +170,9 @@ def describe(hass: HomeAssistant, server: GazeCoordinator) -> dict[str, Any]:
     cameras = []
     for id_, cam in server.data.cameras.items():
         device = devices.async_get_device({(DOMAIN, f"{entry_id}_{id_}")})
-        if not device or not (hd := server.camera_entity(id_)):
+        sd = server.camera_entity(id_, True)
+        hd = server.camera_entity(id_) or sd
+        if not device or not hd:
             continue
         cameras.append(
             {
@@ -178,7 +180,7 @@ def describe(hass: HomeAssistant, server: GazeCoordinator) -> dict[str, Any]:
                 "name": device.name_by_user or cam["name"],
                 "path": device.id,
                 "hd": hd,
-                "sd": server.camera_entity(id_, True) or hd,
+                "sd": sd or hd,
                 "entities": entities.get(id_, []),
             }
         )

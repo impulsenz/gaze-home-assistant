@@ -124,6 +124,17 @@
     "needs_update": {
       "title": "GAZE needs an update for its sensors and alerts",
       "description": "GAZE ({host}) only gives Home Assistant its cameras. Update it to {version} or newer to get motion, people, alerts on your phone and everything else too. This message then goes by itself."
+    },
+    "cameras_disabled": {
+      "title": "Cameras are switched off in Home Assistant",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Cameras are switched off in Home Assistant",
+            "description": "These cameras are disabled in Home Assistant, so their live video shows nowhere, although their sensors do: {cameras}.\n\nSubmit to switch them on. They appear within a minute."
+          }
+        }
+      }
     }
   },
   "options": {

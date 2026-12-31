@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 import json
 import logging
+import re
 from typing import TYPE_CHECKING, Any
 
 import aiohttp
@@ -127,9 +128,11 @@ class GazeLink:
         elif "notice" in msg:
             await tell(self.hass, self.server, msg["notice"])
 
-    async def _private(self, camera: str, private: bool) -> None:
+    async def _private(self, topic: str, private: bool) -> None:
         """Its video goes at once, not only at the next look at GAZE."""
-        now = self.server.data.cameras.get(camera)
+        # (In a topic "front-door" is "front_door".)
+        cameras = self.server.data.cameras.items()
+        now = next((c for i, c in cameras if re.sub(r"\W", "_", i) == topic), None)
         if private and now and now.get("enabled"):
             now["enabled"] = False
             self.server.async_update_listeners()

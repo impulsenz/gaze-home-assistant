@@ -74,7 +74,7 @@ Everything GAZE sends over MQTT is now here too, without MQTT. Once the integrat
 * **GAZE's certificate is remembered** when you connect. If something else ever answers at that address, it doesn't get the token, and Home Assistant asks you.
 * **Everyone who can sign in to your Home Assistant** can see the cameras in it, as with any camera there. Give accounts only to people who may.
 * **Pictures in notifications** are fetched from your own Home Assistant, by an address that can't be guessed and works for a day. The text of a notification travels through Apple's or Google's service, as with every app.
-* **Live video crosses your network unencrypted** between GAZE and Home Assistant, as with nearly every camera. Each address has a key of its own. Don't open port 8554 or 8443 to the internet: from outside, use Home Assistant's own remote access.
+* **Only Home Assistant can open GAZE's live video** (from GAZE 1.0.75 on): GAZE lets in only the computer where Home Assistant is signed in to it with its token. **Live video crosses your network unencrypted** between GAZE and Home Assistant, as with nearly every camera. Each address has a key of its own. Don't open port 8554 or 8443 to the internet: from outside, use Home Assistant's own remote access.
 
 ## Good to know
 
@@ -84,7 +84,7 @@ Everything GAZE sends over MQTT is now here too, without MQTT. Once the integrat
 
 ## If something doesn't work
 
-Home Assistant's Settings → System → **Repairs** says when something is wrong: live video is switched off, the token doesn't allow it, or GAZE is too old.
+Home Assistant's Settings → System → **Repairs** says when something is wrong: live video is switched off, the token doesn't allow it, GAZE is too old, or a camera is disabled in Home Assistant (that one it can put right for you).
 
 No **GAZE** in the sidebar, or an old page after an update: load the page again (Ctrl + F5), or close the app and open it again.
 

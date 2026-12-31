@@ -148,7 +148,18 @@ class GazeMediaSource(MediaSource):
             if at < start or not item.get("play"):
                 continue
             alert = item["event"]
-            seen = [x["label"].capitalize() for x in alert.get("labels", [])]
+            seen = [
+                x["label"].capitalize()
+                for x in alert.get("labels", [])
+                if x["label"] != "event"
+            ]
+            # (What an automation told GAZE of, by its name.)
+            told = "Home Assistant: "
+            seen += [
+                n.removeprefix(told)
+                for n in alert.get("notes") or []
+                if n.startswith(told)
+            ]
             title = f"{at:%H:%M} · {', '.join(seen) or 'Motion'}"
             if camera == ALL:
                 title += f" · {item['camera_name']}"

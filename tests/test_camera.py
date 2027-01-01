@@ -1,5 +1,7 @@
 """The cameras."""
 
+import asyncio
+
 import pytest
 
 from custom_components.gaze import async_remove_config_entry_device
@@ -7,6 +9,10 @@ from custom_components.gaze.const import DOMAIN
 from custom_components.gaze.dashboard import describe
 from custom_components.gaze.repairs import async_create_fix_flow
 from homeassistant.components.camera import async_get_image, async_get_stream_source
+from homeassistant.components.camera.webrtc import (
+    CameraWebRTCProvider,
+    async_register_webrtc_provider,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
@@ -14,8 +20,9 @@ from homeassistant.helpers import (
     entity_registry as er,
     issue_registry as ir,
 )
+from homeassistant.setup import async_setup_component
 
-from .conftest import camera
+from .conftest import camera, connect
 
 
 async def again(hass: HomeAssistant, entry) -> None:
@@ -196,3 +203,42 @@ async def test_never_left_out(hass: HomeAssistant, gaze, entry) -> None:
         ("Front door", None, "none"),
         ("Yard", None, "disabled"),
     ]
+
+
+class Helper(CameraWebRTCProvider):
+    """Like Home Assistant's go2rtc: it is asked about each camera over the network."""
+
+    domain = "helper"
+
+    def async_is_supported(self, stream_source: str) -> bool:
+        """Any."""
+        return True
+
+    async def async_register_camera(self, camera) -> None:
+        """What takes a moment: the next camera is then added on its own."""
+        await asyncio.sleep(0.01)
+
+    async def async_unregister_camera(self, camera) -> None:
+        """Nothing."""
+
+    async def async_handle_async_webrtc_offer(self, *args) -> None:
+        """Nothing."""
+
+    async def async_on_webrtc_candidate(self, *args) -> None:
+        """Nothing."""
+
+
+async def test_all_with_go2rtc(hass: HomeAssistant, gaze, caplog) -> None:
+    """Every camera is added, not only the first, and nothing that Home Assistant will end is used."""
+    assert await async_setup_component(hass, "camera", {})
+    async_register_webrtc_provider(hass, Helper())
+    gaze.cameras += [camera(f"c{n}", f"Camera {n}", True, "h264") for n in range(8)]
+    entry = await connect(hass, gaze)
+    shown = describe(hass, entry.runtime_data)["cameras"]
+    assert [c["without"] for c in shown] == [""] * 10
+    states = {hass.states.get(c[q]).state for c in shown for q in ("hd", "sd")}
+    assert states == {"recording"}
+    through = {dr.async_get(hass).async_get(c["path"]).via_device_id for c in shown}
+    assert through == {entry.runtime_data.device_id}
+    assert "Error adding" not in caplog.text
+    assert "Detected" not in caplog.text

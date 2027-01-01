@@ -184,7 +184,8 @@ class GazeGroupCard extends GazeCard {
     for (const s of this.shown) {
       const state = this._hass.states[s.entity], off = !state || state.state === 'unavailable';
       s.off.hidden = !off; s.box.hidden = off;
-      if (off) s.off.textContent = 'Off, private or not connected';
+      // (Known to Home Assistant, but not loaded: what its log says of it is the way on.)
+      if (off) s.off.textContent = !state || state.attributes.restored ? 'Home Assistant hasn’t loaded this camera’s video: reload the GAZE integration, or restart' : 'Off, private or not connected';
       else s.video.hass = this._hass;
     }
   }

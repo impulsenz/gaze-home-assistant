@@ -280,6 +280,11 @@ async def gaze(
 @pytest.fixture
 async def entry(hass: HomeAssistant, gaze: Gaze) -> MockConfigEntry:
     """Home Assistant, connected to it."""
+    return await connect(hass, gaze)
+
+
+async def connect(hass: HomeAssistant, gaze: Gaze) -> MockConfigEntry:
+    """Connect Home Assistant to it."""
     assert await async_setup_component(hass, "homeassistant", {})
     entry = MockConfigEntry(
         domain=DOMAIN,

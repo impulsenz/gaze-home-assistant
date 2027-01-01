@@ -7,7 +7,8 @@ import json
 from typing import Any
 
 from homeassistant.const import EntityCategory
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -15,6 +16,10 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .const import DOMAIN
 from .coordinator import GazeConfigEntry, GazeCoordinator
 from .link import Described, GazeLink
+
+# Home Assistant 2026.8 and newer want the device's own id, and refuse the old way ("via_device") while they
+# add a camera after another one: only the first would be there.
+BY_ID = "via_device_id" in DeviceInfo.__annotations__
 
 
 def server_device(server: GazeCoordinator) -> DeviceInfo:
@@ -32,13 +37,30 @@ def server_device(server: GazeCoordinator) -> DeviceInfo:
 def camera_device(server: GazeCoordinator, camera: str) -> DeviceInfo:
     """One of its cameras."""
     entry_id = server.config_entry.entry_id
+    through: dict[str, Any] = (
+        {"via_device_id": server.device_id}
+        if BY_ID
+        else {"via_device": (DOMAIN, entry_id)}
+    )
     return DeviceInfo(
         identifiers={(DOMAIN, f"{entry_id}_{camera}")},
         name=server.data.cameras.get(camera, {}).get("name", camera),
         manufacturer="GAZE",
         model="Camera",
-        via_device=(DOMAIN, entry_id),
         configuration_url=server.client.base,
+        **through,
+    )
+
+
+@callback
+def add_server_device(hass: HomeAssistant, server: GazeCoordinator) -> None:
+    """GAZE itself, before its cameras: they are said to be connected through it."""
+    info = server_device(server)
+    known = info.as_dict() if hasattr(info, "as_dict") else info
+    server.device_id = (
+        dr.async_get(hass)
+        .async_get_or_create(config_entry_id=server.config_entry.entry_id, **known)
+        .id
     )
 
 

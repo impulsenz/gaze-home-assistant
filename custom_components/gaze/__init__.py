@@ -13,7 +13,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import (
     config_validation as cv,
-    device_registry as dr,
     issue_registry as ir,
 )
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -24,7 +23,7 @@ from . import dashboard
 from .api import GazeClient, GazeError, fingerprint
 from .const import CONF_FINGERPRINT, DOMAIN
 from .coordinator import DISABLED, ISSUES, LIMITED, GazeConfigEntry, GazeCoordinator
-from .entity import server_device
+from .entity import add_server_device
 from .link import ISSUE
 from .views import NoticeView, PictureView, VideoView
 
@@ -79,10 +78,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: GazeConfigEntry) -> bool
     coordinator = GazeCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
-    # (GAZE itself first: its cameras are said to be connected through it.)
-    dr.async_get(hass).async_get_or_create(
-        config_entry_id=entry.entry_id, **server_device(coordinator)
-    )
+    add_server_device(hass, coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     coordinator.link.start()
     entry.async_on_unload(entry.add_update_listener(_changed))

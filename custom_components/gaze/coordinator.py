@@ -69,6 +69,8 @@ class GazeCoordinator(DataUpdateCoordinator[GazeData]):
         self.client = client
         self.link = GazeLink(hass, self)
         self.pictures = Pictures()
+        # GAZE itself among Home Assistant's devices.
+        self.device_id = ""
         # What GAZE says of cameras its token doesn't show: {"account", "cameras": how many}.
         self._limited: dict[str, Any] | None = None
         self._without: set[str] = set()

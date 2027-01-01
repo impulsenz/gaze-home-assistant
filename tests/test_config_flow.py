@@ -36,6 +36,15 @@ async def test_connect(hass: HomeAssistant, gaze) -> None:
         DOMAIN, context={"source": SOURCE_USER}
     )
     assert flow["type"] is FlowResultType.FORM and not flow["errors"]
+    # (The stand-in GAZE runs here too, and says so when Home Assistant refuses its certificate.)
+    told = hass.loop.get_exception_handler()
+    hass.loop.set_exception_handler(
+        lambda loop, context: (
+            None
+            if isinstance(context.get("exception"), ConnectionResetError)
+            else told(loop, context)
+        )
+    )
     for wrong, errors in (
         ({"token": "gaze_bad"}, {"token": "invalid_auth"}),
         ({"port": 1}, {"base": "cannot_connect"}),

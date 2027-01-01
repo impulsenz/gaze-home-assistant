@@ -118,11 +118,21 @@ async def async_forget_page(hass: HomeAssistant) -> None:
 
 
 @callback
+def device_of(
+    hass: HomeAssistant, server: GazeCoordinator, camera: str
+) -> dr.DeviceEntry | None:
+    """A camera's device in Home Assistant."""
+    registry, entry_id = dr.async_get(hass), server.config_entry.entry_id
+    its = (DOMAIN, f"{entry_id}_{camera}")
+    if hasattr(registry, "async_get_device_by_identifier"):
+        return registry.async_get_device_by_identifier(its, entry_id)
+    return registry.async_get_device({its})
+
+
+@callback
 def page_of(hass: HomeAssistant, server: GazeCoordinator, camera: str) -> str:
     """Where a camera is live: its page under GAZE in the sidebar, else its window."""
-    device = dr.async_get(hass).async_get_device(
-        {(DOMAIN, f"{server.config_entry.entry_id}_{camera}")}
-    )
+    device = device_of(hass, server, camera)
     if LOVELACE in hass.data and PATH in hass.data[LOVELACE].dashboards:
         return f"/{PATH}/{device.id}" if device and camera else f"/{PATH}"
     entity_id = server.camera_entity(camera)
@@ -166,10 +176,9 @@ def describe(hass: HomeAssistant, server: GazeCoordinator) -> dict[str, Any]:
                 "part": _part(entry, what.config, what.camera),
             }
         )
-    devices = dr.async_get(hass)
     cameras = []
     for id_, cam in server.data.cameras.items():
-        device = devices.async_get_device({(DOMAIN, f"{entry_id}_{id_}")})
+        device = device_of(hass, server, id_)
         sd = server.camera_entity(id_, True)
         hd = server.camera_entity(id_) or sd
         cameras.append(

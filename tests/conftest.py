@@ -45,6 +45,8 @@ class Gaze:
         ]
         self.items = []
         self.groups = [{"id": "g1", "name": "Outside", "cameras": ["yard", "front"]}]
+        self.tiles = []
+        self.video_ready = False
         self.latest = None
         # The open line: what is said at its start, and what was heard.
         self.entities = ENTITIES
@@ -61,13 +63,17 @@ class Gaze:
                 return web.json_response({"error": "please sign in"}, status=401)
             return await handler(request)
 
-        async def status(_):
+        async def status(request: web.Request):
+            desk = request.query.get("device") == "desktop"
             return web.json_response(
                 {
                     "name": "Home GAZE",
                     "version": "1.0.74",
                     "cameras": self.cameras,
-                    "dashboard": {"groups": self.groups},
+                    "dashboard": {
+                        "groups": self.groups,
+                        "tiles": self.tiles if desk else [],
+                    },
                     "update": self.latest,
                 }
             )
@@ -125,6 +131,11 @@ class Gaze:
                 },
             )
 
+        async def small(_):
+            if not self.video_ready:
+                return web.Response(status=425)
+            return web.Response(body=VIDEO, content_type="video/mp4")
+
         async def frame(request: web.Request):
             return web.Response(
                 body=b"jpeg " + request.query["q"].encode(), content_type="image/jpeg"
@@ -154,6 +165,7 @@ class Gaze:
         app.router.add_get("/overview.jpg", overview)
         app.router.add_get("/api/recordings", recordings)
         app.router.add_get("/media/{cam}/events/{name}", file)
+        app.router.add_get("/media/{cam}/alert/{alert}", small)
         app.router.add_get("/media/{cam}/play/{kind}/{name}", file)
         app.router.add_get("/live/{cam}/frame.jpg", frame)
         return app

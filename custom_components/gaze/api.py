@@ -40,6 +40,10 @@ class GazeNotFound(GazeError):
     """GAZE doesn't have this."""
 
 
+class GazeNotYet(GazeError):
+    """It will have this in a while."""
+
+
 async def fingerprint(host: str, port: int) -> str:
     """The SHA-256 of the certificate that GAZE answers with."""
     try:
@@ -139,7 +143,8 @@ class GazeClient:
 
     async def status(self) -> dict[str, Any]:
         """Its cameras and how they are doing."""
-        status = await self._json("/api/status")
+        # (GAZE keeps the arrangement of its Live page for each kind of device: a computer's.)
+        status = await self._json("/api/status", {"device": "desktop"})
         if not isinstance(status, dict) or "cameras" not in status:
             raise GazeError("this isn't a GAZE server")
         return status
@@ -154,13 +159,26 @@ class GazeClient:
             f"/live/{part(camera)}/frame.jpg", {"q": "sub" if sub else "main"}
         )
 
-    async def bytes(self, path: str, params: dict[str, str] | None = None) -> bytes:
+    async def phone_video(self, camera: str, alert: str) -> bytes:
+        """An alert's video, small enough for a notification (GAZE 1.0.76)."""
+        # (GAZE may have to make it smaller first.)
+        return await self.bytes(
+            f"/media/{part(camera)}/alert/{part(alert)}",
+            timeout=aiohttp.ClientTimeout(total=300),
+        )
+
+    async def bytes(
+        self,
+        path: str,
+        params: dict[str, str] | None = None,
+        timeout: aiohttp.ClientTimeout = TIMEOUT,
+    ) -> bytes:
         """A whole file: a picture."""
-        res = await self.open(path, params)
+        res = await self.open(path, params, timeout=timeout)
         try:
             return await res.read()
         except (aiohttp.ClientError, TimeoutError) as err:
-            raise GazeError(f"no picture: {err}") from err
+            raise GazeError(f"it didn't arrive: {err}") from err
         finally:
             res.close()
 
@@ -190,6 +208,8 @@ def refused(status: int, path: str) -> GazeError:
         return GazeForbidden("the token's account may not do this")
     if status == 404:
         return GazeNotFound(path)
+    if status == 425:
+        return GazeNotYet(path)
     return GazeError(f"GAZE answered {status}")
 
 

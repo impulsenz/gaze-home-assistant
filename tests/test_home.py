@@ -1,18 +1,23 @@
 """What comes over the open line: states, commands, notifications; and the page in the sidebar."""
 
+import asyncio
 import base64
 
 import pytest
-from pytest_homeassistant_custom_component.common import async_mock_service
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_mock_service,
+)
 
+from custom_components.gaze import phones
 from custom_components.gaze.const import DOMAIN
 from custom_components.gaze.diagnostics import async_get_config_entry_diagnostics
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
-from .conftest import ENTITIES, TOKEN, alert, camera, settled
+from .conftest import ENTITIES, TOKEN, VIDEO, alert, camera, settled
 
 NOTICE = {
     "title": "Person",
@@ -124,6 +129,58 @@ async def test_phones(hass: HomeAssistant, gaze, entry, hass_client_no_auth) -> 
     assert (await client.get(data["image"].split("?")[0])).status == 401
 
 
+async def until(hass: HomeAssistant, true) -> None:
+    """Wait for it, a few seconds at most."""
+    for _ in range(300):
+        await settled(hass)
+        if true():
+            return
+    raise AssertionError
+
+
+async def test_video_on_phones(
+    hass: HomeAssistant, gaze, entry, hass_client_no_auth, monkeypatch
+) -> None:
+    """Once GAZE has the alert's video, it takes the notification's place, silently."""
+    monkeypatch.setattr(phones, "ASK_EVERY", 0.05)
+    mine = async_mock_service(hass, "notify", "mobile_app_mine")
+    other = async_mock_service(hass, "notify", "mobile_app_other")
+    MockConfigEntry(
+        domain="mobile_app", data={"device_name": "Other", "user_id": "u2"}
+    ).add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        entry, options={"phones": ["mobile_app_mine", "mobile_app_other"]}
+    )
+    await settled(hass)
+    await gaze.say(hass, {"notice": NOTICE})
+    await until(hass, lambda: gaze.asked.count("/media/front/alert/1") > 1)
+    assert len(mine) == 1 and "video" not in mine[0].data["data"]
+    # The other person wiped it away: it doesn't come back.
+    hass.bus.async_fire(
+        phones.CLEARED, {"tag": "front~1"}, context=Context(user_id="u2")
+    )
+    gaze.video_ready = True
+    await until(hass, lambda: len(mine) == 2)
+    assert len(other) == 1
+    first, second = (c.data["data"] for c in mine)
+    assert second["tag"] == first["tag"] and second["alert_once"]
+    assert second["push"]["sound"] == "none" and "entity_id" not in second
+    assert second["attachment"]["url"] == second["video"]
+    client = await hass_client_no_auth()
+    got = await client.get(second["video"])
+    assert got.content_type == "video/mp4" and await got.read() == VIDEO
+    got = await client.get(second["video"], headers={"Range": "bytes=2-4"})
+    assert got.status == 206 and await got.read() == VIDEO[2:5]
+    assert got.headers["Content-Range"] == f"bytes 2-4/{len(VIDEO)}"
+    assert (await client.get(second["video"].split("?")[0])).status == 401
+    await until(hass, lambda: not entry.runtime_data.waiting)
+    # One that isn't about an alert has none.
+    asked = len(gaze.asked)
+    await gaze.say(hass, {"notice": {**NOTICE, "tag": ""}})
+    await asyncio.sleep(0.2)
+    assert not [a for a in gaze.asked[asked:] if "/alert/" in a]
+
+
 async def test_another_certificate(hass: HomeAssistant, gaze, entry, tmp_path) -> None:
     """Something else answers at GAZE's address: it doesn't get the token, and the person is asked."""
     known = entry.data["fingerprint"]
@@ -155,6 +212,13 @@ async def test_page(hass: HomeAssistant, gaze, entry, hass_ws_client) -> None:
     from homeassistant.util import dt as dt_util
 
     gaze.items = [alert("front", "a1", dt_util.utcnow())]
+    gaze.tiles = [
+        {"camera": "front", "x": 0, "y": 0, "w": 8, "h": 8},
+        {"camera": "gone", "x": 8, "y": 0, "w": 4, "h": 4},
+    ]
+    gaze.cameras[0]["info"]["main"].update(width=1920, height=1080)
+    gaze.cameras[0]["rotate"] = 90
+    await entry.runtime_data.async_refresh()
     assert await async_setup_component(hass, "websocket_api", {})
     client = await hass_ws_client(hass)
     await client.send_json_auto_id({"type": "gaze/dashboard"})
@@ -166,6 +230,9 @@ async def test_page(hass: HomeAssistant, gaze, entry, hass_ws_client) -> None:
         "camera.front_door_low_resolution",
     )
     assert yard["sd"] == yard["hd"]
+    # As GAZE has it: turned, and each in its place.
+    assert (front["shape"], yard["shape"]) == ([1080, 1920], None)
+    assert server["tiles"] == gaze.tiles[:1]
     assert {e["key"]: e["part"] for e in front["entities"]} == {
         "motion": "state",
         "person_count": "count",
@@ -175,10 +242,11 @@ async def test_page(hass: HomeAssistant, gaze, entry, hass_ws_client) -> None:
         "say": "control",
     }
     assert server["groups"] == [
-        {"id": "g1", "name": "Outside", "cameras": ["yard", "front"]}
+        {"id": "g1", "name": "Outside", "cameras": ["yard", "front"], "tiles": []}
     ]
     await client.send_json_auto_id({"type": "gaze/alerts", "camera": "front"})
     (got,) = (await client.receive_json())["result"]
+    assert got["id"] == "front~a1"
     assert got["seen"] == ["person"] and "authSig=" in got["video"]
     assert TOKEN not in str(got)
     assert await hass.config_entries.async_remove(entry.entry_id)

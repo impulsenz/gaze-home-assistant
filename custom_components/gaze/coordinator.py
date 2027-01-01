@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Container
 from dataclasses import dataclass
 import logging
 from typing import Any
@@ -44,10 +46,21 @@ class GazeData:
     cameras: dict[str, dict[str, Any]]
     # Camera id → {"main": address, "sub": address or None}.
     streams: dict[str, dict[str, str | None]]
-    # The groups of cameras made in GAZE: id → {"name", "cameras": [ids]}.
+    # How its Live page is laid out: each camera's place, in twelfths of the width.
+    tiles: list[dict[str, Any]]
+    # The groups of cameras made in GAZE: id → {"name", "cameras": [ids], "tiles"}.
     groups: dict[str, dict[str, Any]]
     # A newer version, if there is one.
     newer: str | None
+
+
+def _tiles(view: dict[str, Any], cameras: Container[str]) -> list[dict[str, Any]]:
+    """The places of these cameras in a view, as GAZE has them."""
+    return [
+        {"camera": t["camera"], **{k: int(t[k]) for k in "xywh"}}
+        for t in view.get("tiles") or []
+        if t.get("camera") in cameras
+    ]
 
 
 class GazeCoordinator(DataUpdateCoordinator[GazeData]):
@@ -68,7 +81,10 @@ class GazeCoordinator(DataUpdateCoordinator[GazeData]):
         )
         self.client = client
         self.link = GazeLink(hass, self)
-        self.pictures = Pictures()
+        self.pictures = Pictures(30)
+        self.videos = Pictures(10)
+        # Alerts whose video is waited for: GAZE's name for the alert → what waits.
+        self.waiting: dict[str, asyncio.Task[None]] = {}
         # GAZE itself among Home Assistant's devices.
         self.device_id = ""
         # What GAZE says of cameras its token doesn't show: {"account", "cameras": how many}.
@@ -171,17 +187,20 @@ class GazeCoordinator(DataUpdateCoordinator[GazeData]):
         self._tell_disabled(cameras)
         self._tell_limited(cameras)
         update = status.get("update") or {}
+        board = status.get("dashboard") or {}
         return GazeData(
             name=status.get("name") or "GAZE",
             version=status.get("version", ""),
             cameras=cameras,
             streams=streams,
+            tiles=_tiles(board, cameras),
             groups={
                 g["id"]: {
                     "name": g["name"],
                     "cameras": [c for c in g["cameras"] if c in cameras],
+                    "tiles": _tiles(g, g["cameras"]),
                 }
-                for g in (status.get("dashboard") or {}).get("groups") or []
+                for g in board.get("groups") or []
             },
             newer=update.get("latest") if update.get("available") else None,
         )

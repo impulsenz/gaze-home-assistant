@@ -130,10 +130,16 @@ def device_of(
 
 
 @callback
+def has_page(hass: HomeAssistant) -> bool:
+    """Is the page in the sidebar?"""
+    return LOVELACE in hass.data and PATH in hass.data[LOVELACE].dashboards
+
+
+@callback
 def page_of(hass: HomeAssistant, server: GazeCoordinator, camera: str) -> str:
     """Where a camera is live: its page under GAZE in the sidebar, else its window."""
     device = device_of(hass, server, camera)
-    if LOVELACE in hass.data and PATH in hass.data[LOVELACE].dashboards:
+    if has_page(hass):
         return f"/{PATH}/{device.id}" if device and camera else f"/{PATH}"
     entity_id = server.camera_entity(camera)
     return f"/lovelace?more-info-entity-id={quote(entity_id)}" if entity_id else "/"
@@ -155,6 +161,15 @@ def _part(entry: er.RegistryEntry, config: dict[str, Any], camera: str) -> str:
     if entry.entity_category:
         return "about"
     return "count" if key.endswith("_count") else "state"
+
+
+def _shape(cam: dict[str, Any]) -> list[int] | None:
+    """The picture's width and height, upright."""
+    main = (cam.get("info") or {}).get("main") or {}
+    size = [main.get("width"), main.get("height")]
+    if not all(isinstance(x, int) and x > 0 for x in size):
+        return None
+    return size[::-1] if (cam.get("rotate") or 0) % 180 == 90 else size
 
 
 @callback
@@ -190,6 +205,7 @@ def describe(hass: HomeAssistant, server: GazeCoordinator) -> dict[str, Any]:
                 "without": server.without_video(id_),
                 "hd": hd,
                 "sd": sd or hd,
+                "shape": _shape(cam),
                 "entities": entities.get(id_, []),
             }
         )
@@ -199,10 +215,8 @@ def describe(hass: HomeAssistant, server: GazeCoordinator) -> dict[str, Any]:
         "name": server.data.name,
         "cameras": cameras,
         "missing": server.missing,
-        "groups": [
-            {"id": id_, "name": g["name"], "cameras": g["cameras"]}
-            for id_, g in server.data.groups.items()
-        ],
+        "tiles": server.data.tiles,
+        "groups": [{"id": id_, **g} for id_, g in server.data.groups.items()],
         "entities": entities.get("", []),
         "update": update,
         "grid_quality": option(server, CONF_GRID_QUALITY),
@@ -220,7 +234,7 @@ def ws_dashboard(
     connection.send_result(
         msg["id"],
         {
-            "page": LOVELACE in hass.data and PATH in hass.data[LOVELACE].dashboards,
+            "page": has_page(hass),
             "servers": [describe(hass, s) for s in servers(hass)],
         },
     )
@@ -267,6 +281,7 @@ def _alert(
 
     thumb = alert.get("thumb")
     return {
+        "id": f"{item['camera']}~{alert['id']}",
         "camera": item["camera_name"],
         "start": start.isoformat(),
         "seen": [x["label"] for x in alert.get("labels", []) if x["label"] != "event"],

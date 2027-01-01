@@ -58,7 +58,7 @@ async def pass_on(
 
 
 class NoticeView(HomeAssistantView):
-    """The picture of a notification on a phone."""
+    """The picture of a notification on a phone, or its video."""
 
     url = "/api/gaze/{entry_id}/notice/{name}"
     name = "api:gaze:notice"
@@ -67,10 +67,26 @@ class NoticeView(HomeAssistantView):
         self, request: web.Request, entry_id: str, name: str
     ) -> web.StreamResponse:
         """It is still there."""
-        picture = coordinator_of(request, entry_id).pictures.get(name)
-        if not picture:
+        server, video = coordinator_of(request, entry_id), name.endswith(".mp4")
+        file = (server.videos if video else server.pictures).get(name)
+        if not file:
             return web.Response(status=HTTPStatus.NOT_FOUND)
-        return web.Response(body=picture, content_type="image/jpeg")
+        kind = "video/mp4" if video else "image/jpeg"
+        # (Players ask for a video in parts.)
+        try:
+            start, stop, _ = request.http_range.indices(len(file))
+        except ValueError:
+            start, stop = 0, len(file)
+        headers = {"Accept-Ranges": "bytes"}
+        if "Range" not in request.headers or start >= stop:
+            return web.Response(body=file, content_type=kind, headers=headers)
+        headers["Content-Range"] = f"bytes {start}-{stop - 1}/{len(file)}"
+        return web.Response(
+            status=HTTPStatus.PARTIAL_CONTENT,
+            body=file[start:stop],
+            content_type=kind,
+            headers=headers,
+        )
 
 
 class PictureView(HomeAssistantView):

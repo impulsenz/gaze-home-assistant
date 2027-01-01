@@ -47,6 +47,7 @@ class Gaze:
         self.groups = [{"id": "g1", "name": "Outside", "cameras": ["yard", "front"]}]
         self.tiles = []
         self.video_ready = False
+        self.boxes = []
         self.latest = None
         # The open line: what is said at its start, and what was heard.
         self.entities = ENTITIES
@@ -131,6 +132,11 @@ class Gaze:
                 },
             )
 
+        async def boxes(request: web.Request):
+            if not self.boxes:
+                return web.Response(status=403)
+            return web.json_response({request.query["cameras"]: self.boxes})
+
         async def small(_):
             if not self.video_ready:
                 return web.Response(status=425)
@@ -162,6 +168,7 @@ class Gaze:
         app.router.add_get("/api/status", status)
         app.router.add_get("/api/streams", streams)
         app.router.add_get("/api/home/ws", home)
+        app.router.add_get("/api/live/boxes", boxes)
         app.router.add_get("/overview.jpg", overview)
         app.router.add_get("/api/recordings", recordings)
         app.router.add_get("/media/{cam}/events/{name}", file)

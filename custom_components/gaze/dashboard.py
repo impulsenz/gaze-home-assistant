@@ -27,7 +27,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
-from .api import GazeError, part
+from .api import GazeAuthError, GazeError, GazeForbidden, part
 from .const import (
     CONF_GRID_QUALITY,
     CONF_OPEN_QUALITY,
@@ -51,6 +51,7 @@ async def async_set_up(hass: HomeAssistant) -> None:
     """The cards, and what they ask."""
     websocket_api.async_register_command(hass, ws_dashboard)
     websocket_api.async_register_command(hass, ws_alerts)
+    websocket_api.async_register_command(hass, ws_boxes)
     # (Home Assistant without its web page, as in tests.)
     if FRONTEND not in hass.config.components:
         return
@@ -267,6 +268,31 @@ async def ws_alerts(
         found += [_alert(hass, server, i) for i in items if i.get("play")]
     found.sort(key=lambda a: a["start"], reverse=True)
     connection.send_result(msg["id"], found[: msg["limit"]])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "gaze/boxes",
+        vol.Required("server"): str,
+        vol.Required("cameras"): [str],
+    }
+)
+@websocket_api.async_response
+async def ws_boxes(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """The AI's boxes now, to draw on live video."""
+    server = next(
+        (s for s in servers(hass) if s.config_entry.entry_id == msg["server"]), None
+    )
+    try:
+        found = await server.client.boxes(msg["cameras"]) if server else {}
+    except (GazeForbidden, GazeAuthError):
+        connection.send_error(msg["id"], "too_old", "AI boxes need GAZE 1.0.77")
+    except GazeError as err:
+        connection.send_error(msg["id"], "no_answer", str(err))
+    else:
+        connection.send_result(msg["id"], found)
 
 
 def _alert(

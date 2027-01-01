@@ -27,6 +27,11 @@ const ask = (hass) => {
   return asked;
 };
 const ALL = '*';
+/** AI boxes on live video: on or off for every card, remembered in this browser. */
+const BOXES = 'gaze-ai-boxes', GLIDE = 0.3;
+let boxesOn = false;
+try { boxesOn = localStorage.getItem(BOXES) === 'on'; } catch { /* (A browser that keeps nothing.) */ }
+const COLOURS = { person: '#4caf50', vehicle: '#2196f3', plate: '#ffc107' };
 // (Number plates and known people only where GAZE looks for them: not a page of "Unknown".)
 const known = (hass, e) => e.part !== 'statistics' || (hass.states[e.entity] || {}).state !== 'unknown';
 const ICONS = { motion: 'mdi:motion-sensor', person: 'mdi:walk', vehicle: 'mdi:car', unknown: 'mdi:account-alert', parcel: 'mdi:package-variant-closed', private: 'mdi:cctv-off',
@@ -50,6 +55,7 @@ const places = (group) => {
 
 const STYLE = `
   :host { display: block; }
+  [hidden] { display: none !important; }
   ha-card { overflow: hidden; padding: 12px; container-type: inline-size; }
   .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
   .bar:empty { display: none; }
@@ -91,6 +97,17 @@ const STYLE = `
   .none { color: var(--secondary-text-color); margin: 0; }
   .none a { color: var(--primary-color); }
   .missing { margin-top: 12px; }
+  .boxes { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+  .boxes > div { position: absolute; box-sizing: border-box; border: 2px solid var(--box); border-radius: 4px; transition: left .3s linear, top .3s linear, width .3s linear, height .3s linear; }
+  .boxes span { position: absolute; left: -2px; top: -2px; padding: 1px 6px; border-radius: 4px 0 4px 0; background: var(--box); color: #000; font-size: 12px; line-height: 16px; white-space: nowrap; }
+  .gap { flex: 1; }
+  .alerts.row { display: flex; overflow-x: auto; }
+  .alerts.row > .alert { flex: 0 0 190px; }
+  :host(.camera) ha-card { padding: 0; position: relative; }
+  :host(.camera) .tile { border-radius: 0; }
+  :host(.camera) .bar { position: absolute; z-index: 3; top: 10px; right: 10px; margin: 0; }
+  :host(.camera) .bar .chip { border-color: transparent; background: rgba(0, 0, 0, .55); color: #fff; }
+  :host(.camera) .bar .chip.on { background: var(--primary-color); color: var(--text-primary-color); }
   .grid.one { justify-items: center; }
   .grid.one > .tile { width: 100%; }
   dialog { border: 0; border-radius: 12px; padding: 12px; width: min(96vw, 1100px); box-sizing: border-box; background: var(--card-background-color); color: var(--primary-text-color); }
@@ -175,7 +192,11 @@ class GazeGroupCard extends GazeCard {
     this.key = key;
     const helpers = await window.loadCardHelpers();
     if (key !== this.key) return undefined;  // (Something else was chosen meanwhile.)
-    this.bar.replaceChildren(...(one ? this.single(group, one, quality) : this.config.group ? [el('b', { textContent: group.name })] : all.length > 1 ? all.map((g) => this.chip(g.name, g === group, () => { this.chosen = g.id; this.draw(); })) : []));
+    const title = one ? this.single(group, one, quality) : this.config.group ? [el('b', { textContent: group.name })] : [...(all.length > 1 ? all.map((g) => this.chip(g.name, g === group, () => { this.chosen = g.id; this.draw(); })) : []), el('span', { className: 'gap' })];
+    this.boxer = this.chip('AI boxes', boxesOn, () => this.switchBoxes());
+    this.boxer.title = 'A box around each person, vehicle or animal the AI sees';
+    this.bar.replaceChildren(...title, this.boxer);
+    this.server = server.id;
     const n = one ? 1 : +this.config.columns || 0, side = Math.ceil(Math.sqrt(cameras.length));
     const grid = el('div', { className: one ? 'grid one' : 'grid' }), at = one || n || this.narrow ? null : places(group);
     // (As many side by side as make a square, fewer where they would be too small to see.)
@@ -186,7 +207,7 @@ class GazeGroupCard extends GazeCard {
     const put = (c, ...inside) => {
       const box = el('div', { className: 'tile' }, ...inside), t = at && at.get(c.id);
       if (t) Object.assign(box.style, { left: `${(t.x / 12) * 100}%`, top: `${(t.y / high) * 100}%`, width: `calc(${(t.w / 12) * 100}% - 4px)`, height: `calc(${(t.h / high) * 100}% - 4px)` });
-      if (one && c.shape) { const r = c.shape[0] / c.shape[1]; box.style.aspectRatio = r; box.style.maxWidth = `calc(78vh * ${r})`; }
+      if (one && c.shape) { const r = c.shape[0] / c.shape[1]; box.style.aspectRatio = r; box.style.maxWidth = `calc((100vh - ${this.around}px) * ${r})`; }
       grid.append(box);
     };
     const shape = (c) => { const t = at && at.get(c.id); return one && c.shape ? c.shape.join(':') : t ? `${t.w * 16}:${t.h * 9}` : '16:9'; };
@@ -198,16 +219,66 @@ class GazeGroupCard extends GazeCard {
       }
       const entity = c[quality], video = helpers.createCardElement({ type: 'picture-entity', entity, camera_view: 'live', show_name: false, show_state: false, aspect_ratio: shape(c), fit_mode: 'fill', tap_action: { action: 'none' }, hold_action: { action: 'none' } });
       video.hass = this._hass;
-      const off = el('div', { className: 'off', hidden: true }), box = el('div', { className: 'video' }, video);
-      put(c, box, off, !one && el('div', { className: 'name', textContent: c.name }),
+      const off = el('div', { className: 'off', hidden: true }), box = el('div', { className: 'video' }, video), lay = el('div', { className: 'boxes' });
+      put(c, box, lay, off, !one && el('div', { className: 'name', textContent: c.name }),
         el('button', { className: 'open', type: 'button', ariaLabel: one ? `Back from ${c.name}` : `Open ${c.name}`, onclick: () => this.open(one ? null : c.id) }));
-      return { entity, video, off, box };
+      return { id: c.id, entity, video, off, box, lay, drawn: new Map() };
     }).filter(Boolean);
     // (Why, and what to do: for administrators.)
     const missing = !one && !this.config.group && server.missing;
     this.body.replaceChildren(grid, ...(missing ? [el('p', { className: 'none missing' }, `${missing === 1 ? 'One camera is' : `${missing} cameras are`} missing here. `, el('a', { href: '/config/repairs', textContent: 'See why, and what to do' }))] : []));
     this.follow();
+    this.lookForBoxes();
     return undefined;
+  }
+
+  // (The height of what is above and below one camera's picture.)
+  around = 190;
+
+  switchBoxes() {
+    boxesOn = !boxesOn;
+    try { localStorage.setItem(BOXES, boxesOn ? 'on' : 'off'); } catch { /* (For now, then.) */ }
+    this.lookForBoxes();
+  }
+
+  /** Asks what the AI sees while boxes are shown, a few times a second. */
+  async lookForBoxes() {
+    clearTimeout(this.looking);
+    this.boxer.classList.toggle('on', boxesOn); this.boxer.ariaPressed = String(boxesOn);
+    const shown = this.shown.filter((s) => !s.box.hidden);
+    if (!boxesOn || !this.isConnected) { for (const s of this.shown) { s.lay.replaceChildren(); s.drawn.clear(); } return; }
+    let wait = GLIDE * 1000;
+    if (document.hidden || !shown.length) wait = 1000;
+    else {
+      const round = {}; this.round = round;
+      try {
+        const found = await this._hass.callWS({ type: 'gaze/boxes', server: this.server, cameras: shown.map((s) => s.id) });
+        if (this.round !== round) return;  // (Another one is under way.)
+        if (boxesOn) for (const s of shown) this.drawBoxes(s, found[s.id] || []);
+      } catch (e) {
+        if (this.round !== round) return;
+        for (const s of shown) this.drawBoxes(s, []);
+        if (e.code === 'too_old') { this.boxer.disabled = true; this.boxer.classList.remove('on'); this.boxer.textContent = e.message; return; }
+        wait = 5000;
+      }
+    }
+    clearTimeout(this.looking);
+    this.looking = setTimeout(() => this.lookForBoxes(), wait);
+  }
+
+  /** The same element for the same thing (GAZE numbers them), so that a box glides after it; each moved on to where its thing is by now. */
+  drawBoxes(s, boxes) {
+    const keep = new Set();
+    boxes.forEach((b, i) => {
+      const id = b.id ?? `i${i}`, lead = Math.min(1.5, (b.age || 0) / 1000), at = (v, speed, size) => `${Math.max(0, Math.min(1 - size, v + (speed || 0) * lead)) * 100}%`;
+      keep.add(id);
+      let d = s.drawn.get(id);
+      if (!d) { d = el('div', {}, el('span')); s.drawn.set(id, d); s.lay.append(d); }
+      d.style.setProperty('--box', COLOURS[b.label] || '#ff9800');
+      Object.assign(d.style, { left: at(b.x, b.vx, b.w), top: at(b.y, b.vy, b.h), width: `${b.w * 100}%`, height: `${b.h * 100}%` });
+      d.firstChild.textContent = b.text ? [b.text, b.name].filter(Boolean).join(' · ') : `${b.label} ${Math.round(b.score * 100)}%`;
+    });
+    for (const [id, d] of s.drawn) if (!keep.has(id)) { d.remove(); s.drawn.delete(id); }
   }
 
   /** On a phone GAZE's arrangement would be too small to see: the cameras one below the other. */
@@ -220,7 +291,12 @@ class GazeGroupCard extends GazeCard {
     super.start();
   }
 
-  open(id) { this.opened = id; this.quality = null; this.draw(); }
+  /** A camera's own page has everything about it; without that page, it opens here. */
+  open(id) {
+    const c = id && this.now.page && this.now.servers.find((s) => s.id === this.server).cameras.find((x) => x.id === id);
+    if (c) { go(`/gaze/${c.path}`); return; }
+    this.opened = id; this.quality = null; this.draw();
+  }
 
   single(group, one, quality) {
     const set = (q) => () => { this.quality = q; this.draw(); };
@@ -228,7 +304,7 @@ class GazeGroupCard extends GazeCard {
       el('button', { className: 'chip', type: 'button', ariaLabel: 'Back', onclick: () => this.open(null) }, icon('mdi:arrow-left')),
       el('b', { textContent: one.name }),
       ...(one.sd === one.hd ? [] : [this.chip('Standard', quality === 'sd', set('sd')), this.chip('HD', quality === 'hd', set('hd'))]),
-      el('button', { className: 'chip', type: 'button', ariaLabel: 'Everything about this camera', title: 'Everything about this camera', onclick: () => (this.now.page ? go(`/gaze/${one.path}`) : more(this, one[quality])) }, icon('mdi:information-outline')),
+      el('button', { className: 'chip', type: 'button', ariaLabel: 'Everything about this camera', title: 'Everything about this camera', onclick: () => more(this, one[quality]) }, icon('mdi:information-outline')),
     ];
   }
 
@@ -244,7 +320,7 @@ class GazeGroupCard extends GazeCard {
     }
   }
 
-  stop() { if (this.sizes) this.sizes.disconnect(); this.shown = []; this.key = ''; this.body.replaceChildren(); }
+  stop() { if (this.sizes) this.sizes.disconnect(); clearTimeout(this.looking); this.round = null; this.shown = []; this.key = ''; this.body.replaceChildren(); }
 }
 
 class GazeAlertsCard extends GazeCard {
@@ -305,7 +381,7 @@ class GazeAlertsCard extends GazeCard {
     this.key = key;
     this.bar.replaceChildren(...(this.config.title ? [el('b', { textContent: this.config.title })] : []));
     if (!list.length) { this.body.replaceChildren(el('p', { className: 'none', textContent: 'No alerts in the last 30 days.' })); return; }
-    this.body.replaceChildren(el('div', { className: 'alerts' }, ...list.map((a) => el('button', { className: 'alert', type: 'button', onclick: () => this.play(a, this.title(a)) },
+    this.body.replaceChildren(el('div', { className: this.config.row ? 'alerts row' : 'alerts' }, ...list.map((a) => el('button', { className: 'alert', type: 'button', onclick: () => this.play(a, this.title(a)) },
       a.picture && el('img', { src: a.picture, alt: '', loading: 'lazy' }), el('span', { textContent: this.what(a) }), el('span', { textContent: `${a.camera} · ${this.when(a)}` })))));
   }
 
@@ -349,7 +425,7 @@ class GazeTableCard extends GazeCard {
     const order = [...columns.values()].sort((a, b) => (a.key === 'private') - (b.key === 'private')), others = (all) => all.filter((e) => !columns.has(e.key)), also = rows.some(([, all]) => others(all).length);
     this.cells = [];
     const cell = (e) => {
-      const show = el('span', { className: counts ? '' : 'pill' }), b = el('button', { type: 'button', ariaLabel: e.name, onclick: () => more(this, e.entity) }, show);
+      const show = el('span', { className: counts ? '' : 'pill' }), b = el('button', { type: 'button', ariaLabel: e.name, onclick: () => (does(e) ? this._hass.callService('homeassistant', 'toggle', { entity_id: e.entity }) : more(this, e.entity)) }, show);
       this.cells.push({ e, show, counts }); return b;
     };
     const head = (e) => el('th', { scope: 'col', title: e.name, className: counts ? 'number' : '' }, icon(ICONS[e.key] || 'mdi:eye'), el('span', { className: 'label', textContent: e.name }));
@@ -387,14 +463,23 @@ class GazeTableCard extends GazeCard {
 // ---------- the page ----------
 
 const heading = (text, i, path) => ({ type: 'heading', heading: text, icon: i, ...(path ? { tap_action: { action: 'navigate', navigation_path: path } } : {}) });
-const tile = (e, extra = {}) => ({ type: 'tile', entity: e.entity, name: e.name, ...extra });
+// (What can be switched or pressed is, by a click on it: no window in between. What only tells something opens its history.)
+const does = (e) => {
+  const kind = e.entity.split('.')[0], act = { switch: 'homeassistant.toggle', siren: 'homeassistant.toggle', button: 'button.press' }[kind];
+  return act ? { action: 'perform-action', perform_action: act, target: { entity_id: e.entity } } : null;
+};
+const tile = (e, extra = {}) => ({ type: 'tile', entity: e.entity, name: e.name, ...(does(e) ? { tap_action: does(e), icon_tap_action: does(e), hold_action: { action: 'more-info' } } : {}), ...extra });
+const choice = (e) => tile(e, { features: [{ type: 'select-options' }], features_position: 'inline', ...wide });
 const list = (entities, title) => ({ type: 'entities', ...(title ? { title } : {}), entities: entities.map((e) => ({ entity: e.entity, name: e.name })) });
 const section = (cards, span) => ({ type: 'grid', cards, ...(span ? { column_span: span } : {}) });
 const wide = { grid_options: { columns: 'full' } };
 const half = { grid_options: { columns: 6 } };
-const press = (e) => ({ type: 'button', entity: e.entity, name: e.name, show_state: false, show_name: false, icon_height: '24px', grid_options: { columns: 4, rows: 1 }, tap_action: { action: 'perform-action', perform_action: 'button.press', target: { entity_id: e.entity } } });
+const press = (e) => ({ type: 'button', entity: e.entity, name: e.name, show_state: false, show_name: false, icon_height: '24px', grid_options: { columns: 4, rows: 1 }, tap_action: does(e) });
 // The buttons as they lie on a remote control.
 const PAD = ['zoom_out', 'up', 'zoom_in', 'left', 'home', 'right', null, 'down', null];
+
+/** How many columns Home Assistant makes across this window (each 320 px at least, 500 at most), so that one of them is left beside the picture. */
+const across = () => Math.max(1, Math.floor((window.innerWidth - (window.innerWidth > 870 ? 256 : 0)) / 352));
 
 /** All of one camera, on a page of its own: its picture, and beside it what there is to see and to do. */
 function cameraView(c, show) {
@@ -402,17 +487,17 @@ function cameraView(c, show) {
   const buttons = of('move').filter((e) => e.entity.startsWith('button.')), rest = of('move').filter((e) => !e.entity.startsWith('button.'));
   const pad = PAD.map((k) => k && buttons.find((e) => e.key === `ptz_${k}`)), others = buttons.filter((e) => !pad.includes(e));
   const wordy = (e) => /^(text|select)\./.test(e.entity), text = of('control').filter(wordy), controls = of('control').filter((e) => !wordy(e));
-  const side = [];
-  if (of('state').length) side.push(heading('Now', 'mdi:eye'), ...of('state').map((e) => tile(e, half)));
+  const side = [], columns = across();
+  if (buttons.length) side.push(heading('Move', 'mdi:pan'), ...pad.map((e) => (e ? press(e) : { type: 'custom:gaze-gap', grid_options: { columns: 4, rows: 1 } })), ...others.map(press), ...rest.map((e) => (e.entity.startsWith('select.') ? choice(e) : tile(e, half))));
   if (controls.length || text.length || of('button').length) side.push(heading('Controls', 'mdi:tune'), ...[...controls, ...of('button')].map((e) => tile(e, half)), ...(text.length ? [{ ...list(text), ...wide }] : []));
-  if (buttons.length) side.push(heading('Move', 'mdi:pan'), ...pad.map((e) => (e ? press(e) : { type: 'custom:gaze-gap', grid_options: { columns: 4, rows: 1 } })), ...others.map(press), ...rest.map((e) => tile(e, half)));
-  // (The alerts right below the picture, whatever there is beside it.)
-  const sections = [section([{ type: 'custom:gaze-camera-card', camera: c.path, ...wide }, ...(show.includes('alerts') ? [heading('Alerts', 'mdi:bell'), { type: 'custom:gaze-alerts-card', camera: c.id, limit: 12, ...wide }] : [])], 2)];
-    if (show.includes('statistics') && of('statistics').length) side.push(heading('Statistics', 'mdi:chart-bar'), ...[...of('statistics'), ...of('count'), ...of('about')].map((e) => tile(e, half)));
+  if (of('state').length) side.push(heading('Now', 'mdi:eye'), ...of('state').map((e) => tile(e, half)));
+  if (show.includes('statistics') && of('statistics').length) side.push(heading('Statistics', 'mdi:chart-bar'), ...[...of('statistics'), ...of('count'), ...of('about')].map((e) => tile(e, half)));
   const past = of('state').slice(0, 6);
   if (past.length) side.push(heading('Last 24 hours', 'mdi:history'), { type: 'history-graph', hours_to_show: 24, entities: past.map((e) => ({ entity: e.entity, name: e.name })), ...wide });
-  if (side.length) sections.push(section(side)); else sections[0].column_span = 3;
-  return { title: c.name, path: c.path, type: 'sections', subview: true, max_columns: 3, sections };
+  // (The picture as large as it goes, the newest alerts right below it, all else in one column beside it.)
+  const sections = [section([{ type: 'custom:gaze-camera-card', camera: c.path, ...wide }, ...(show.includes('alerts') ? [{ type: 'custom:gaze-alerts-card', camera: c.id, limit: 24, row: true, ...wide }] : [])], side.length && columns > 2 ? columns - 1 : columns)];
+  if (side.length) sections.push(section(side));
+  return { title: c.name, path: c.path, type: 'sections', subview: true, max_columns: columns, sections };
 }
 
 /** GAZE's computer: how busy it is as bars, its drives, and what Home Assistant can tell it. */
@@ -424,10 +509,10 @@ function systemSection(s, hass) {
   const mode = take('mode'), busy = take('system_cpu', 'system_gaze_cpu', 'system_memory', 'system_gpu');
   const events = s.entities.filter((e) => e.key.startsWith('event_')), others = s.entities.filter((e) => !used.has(e.entity) && !events.includes(e));
   const part = (e) => /(free|used|drive|disk|storage)/.test(e.key), drives = others.filter(part), more2 = others.filter((e) => !part(e));
-  const out = [section([heading(s.name, 'mdi:server'), ...mode.map((e) => tile(e, { features: [{ type: 'select-options' }], features_position: 'inline', ...wide })), ...more2.map((e) => tile(e, half)), ...(s.update ? [{ type: 'tile', entity: s.update, name: 'GAZE’s version', ...wide }] : [])])];
+  const out = [section([heading(s.name, 'mdi:server'), ...mode.map(choice), ...more2.map((e) => tile(e, half)), ...(s.update ? [{ type: 'tile', entity: s.update, name: 'GAZE’s version', ...wide }] : [])])];
   if (busy.length) out.push(section([heading('How busy it is', 'mdi:speedometer'), ...busy.map(measure)]));
   if (drives.length) out.push(section([heading('Drives', 'mdi:harddisk'), ...drives.map(measure)]));
-  if (events.length) out.push(section([heading('Tell GAZE that this happened', 'mdi:bell-plus'), ...events.map((e) => tile(e, { ...half, tap_action: { action: 'perform-action', perform_action: 'button.press', target: { entity_id: e.entity } } }))]));
+  if (events.length) out.push(section([heading('Tell GAZE that this happened', 'mdi:bell-plus'), ...events.map((e) => tile(e, half))]));
   return out;
 }
 
@@ -453,7 +538,10 @@ class GazeStrategy extends HTMLElement {
 
 /** One camera, on its page: the group card with nothing else in it. */
 class GazeCameraCard extends GazeGroupCard {
-  setConfig(config) { this.path = config.camera; super.setConfig({}); }
+  // (Home Assistant's own bar, and the page's edges: the whole picture is seen without scrolling.)
+  around = 100;
+
+  setConfig(config) { this.path = config.camera; this.classList.add('camera'); super.setConfig({}); }
 
   async draw(force) {
     const s = this.now.servers.find((x) => x.cameras.some((c) => c.path === this.path)), c = s && s.cameras.find((x) => x.path === this.path);
@@ -464,7 +552,8 @@ class GazeCameraCard extends GazeGroupCard {
 
   open() { if (this.shown.length) more(this, this.shown[0].entity); }
 
-  single(group, one, quality) { return super.single(group, one, quality).slice(1, -1); }
+  // (Its name is in the page's own bar.)
+  single(group, one, quality) { return super.single(group, one, quality).slice(2, -1); }
 }
 
 /** Nothing: a free place between buttons. */

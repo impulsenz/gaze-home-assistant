@@ -159,6 +159,10 @@ class GazeClient:
             f"/live/{part(camera)}/frame.jpg", {"q": "sub" if sub else "main"}
         )
 
+    async def boxes(self, cameras: list[str]) -> dict[str, list[dict[str, Any]]]:
+        """What the AI sees on these cameras now, and where (GAZE 1.0.77)."""
+        return await self._json("/api/live/boxes", {"cameras": ",".join(cameras)})
+
     async def phone_video(self, camera: str, alert: str) -> bytes:
         """An alert's video, small enough for a notification (GAZE 1.0.76)."""
         # (GAZE may have to make it smaller first.)

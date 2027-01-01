@@ -129,6 +129,19 @@ async def test_phones(hass: HomeAssistant, gaze, entry, hass_client_no_auth) -> 
     assert (await client.get(data["image"].split("?")[0])).status == 401
 
 
+async def test_boxes(hass: HomeAssistant, gaze, entry, hass_ws_client) -> None:
+    """The AI's boxes for live video; a GAZE that doesn't give them says so."""
+    client = await hass_ws_client(hass)
+    ask = {"type": "gaze/boxes", "server": entry.entry_id, "cameras": ["front"]}
+    await client.send_json_auto_id(ask)
+    assert (await client.receive_json())["error"]["code"] == "too_old"
+    gaze.boxes = [{"id": 1, "label": "person", "x": 0.1, "y": 0.1, "w": 0.2, "h": 0.5}]
+    await client.send_json_auto_id(ask)
+    assert (await client.receive_json())["result"] == {"front": gaze.boxes}
+    await client.send_json_auto_id({**ask, "server": "gone"})
+    assert (await client.receive_json())["result"] == {}
+
+
 async def until(hass: HomeAssistant, true) -> None:
     """Wait for it, a few seconds at most."""
     for _ in range(300):

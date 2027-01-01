@@ -4,10 +4,11 @@ Brings the cameras of a [GAZE](https://github.com/impulsenz/Gaze) recorder into 
 
 * **A GAZE page in the sidebar**, made for you: the cameras live and laid out as on GAZE's own Live page, what is going on at each of them, alerts with their videos, statistics, and the computer GAZE runs on. You can change it like any dashboard.
 * **Live video** of every camera, at its full frame rate and with sound. Each camera has an entity in full quality (HD), and one in standard quality if the camera has a second stream.
-* **Your camera groups** from GAZE, each as one feed. Click a camera in it, and that camera opens by itself.
+* **Your camera groups** from GAZE, each as one feed. Click a camera in it, and its own page opens: the picture as large as it goes, its newest alerts below, and moving it, its controls and states beside it.
 * **Alerts on your phone**, through the Home Assistant app: with a picture, the alert's video a little later, and that camera live when you tap it.
 * **States for your automations**: motion, people (also who they are), vehicles, parcels, sounds, learned states, number plates, counts and statistics, and how busy GAZE's computer is.
-* **Controls**: Home / Away / Night, making a camera private, its siren, speaking through it, and turning, zooming and its presets.
+* **AI boxes** on live video: a box around each person, vehicle or animal the AI sees. The *AI boxes* button above the pictures turns them on and off, remembered on each device. Needs GAZE 1.0.77.
+* **Controls**, by one click: Home / Away / Night, making a camera private, its siren, speaking through it, and turning, zooming and its presets.
 * **Alerts in the media browser**: by camera and day.
 
 What you add in GAZE appears by itself, and what you remove goes. A camera that is off, or private, in GAZE is *unavailable* here.
@@ -61,7 +62,7 @@ strategy:
 
 Under *Add card*:
 
-* **GAZE group**: a group of cameras live. A click opens one of them, another goes back. You choose the group, standard or HD, and how many cameras are side by side.
+* **GAZE group**: a group of cameras live. A click opens the page of that camera (without the page in the sidebar: that camera in the card, and another click goes back). You choose the group, standard or HD, and how many cameras are side by side.
 * **GAZE alerts**: the newest alerts, of one camera or all. A click plays the video.
 * **GAZE table**: every camera's states or statistics, a line each.
 

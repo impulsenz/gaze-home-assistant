@@ -131,15 +131,14 @@ class VideoView(HomeAssistantView):
             return web.Response(status=HTTPStatus.NOT_FOUND)
         clip = play["kind"] == "clip"
         file = part(play["name"])
-        info = server.data.cameras.get(camera, {}).get("info") or {}
-        h264 = (info.get("main") or {}).get("codec") == "h264"
-        if clip and h264:
+        as_it_is = "original" in request.query or server.is_h264(camera)
+        if clip and as_it_is:
             return await pass_on(
                 request, server, f"/media/{part(camera)}/events/{file}", {}
             )
-        # H.265, which many browsers can't play, is converted by GAZE (also if the camera
-        # is off, so that it isn't known what it sends). From a long
-        # recording only the alert is taken.
+        # H.265 is converted by GAZE for a browser that can't play it (also if the camera
+        # is off, so that it isn't known what it sends): that takes a strong computer. From
+        # a long recording only the alert is taken.
         params = {"t": f"{play['offset']:.1f}"}
         if not clip:
             item = items[0]
@@ -147,7 +146,7 @@ class VideoView(HomeAssistantView):
                 item["start"]
             )
             params["len"] = f"{long.total_seconds() + 8:.0f}"
-            if h264:
+            if as_it_is:
                 params["copy"] = "true"
         kind = "clip" if clip else "rec"
         return await pass_on(

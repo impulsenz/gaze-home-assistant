@@ -74,6 +74,34 @@ async def test_browse_and_play(
         assert (await nobody.get(url)).status == 401
 
 
+async def test_video_as_the_camera_sent_it(
+    hass: HomeAssistant, gaze, entry, hass_ws_client, hass_client_no_auth
+) -> None:
+    """H.265 is there unconverted too, for a browser that plays it; H.264 needs no other way."""
+    client, nobody = await hass_ws_client(hass), await hass_client_no_auth()
+    now = dt_util.utcnow()
+    gaze.items = [
+        alert("front", "a1", now),
+        alert("yard", "a2", now),
+        alert("yard", "a3", now, clip=False),
+    ]
+    found = {}
+    for camera in ("front", "yard"):
+        await client.send_json_auto_id({"type": "gaze/alerts", "camera": camera})
+        found[camera] = (await client.receive_json())["result"]
+    assert all(a["original"] is None for a in found["front"])
+    assert len(found["yard"]) == 2
+    for item in found["yard"]:
+        assert (await nobody.get(item["original"])).status == 200
+        as_it_is = gaze.asked[-1]
+        assert "/events/" in as_it_is or "copy=true" in as_it_is
+        assert (await nobody.get(item["video"])).status == 200
+        assert "/play/" in gaze.asked[-1] and "copy=" not in gaze.asked[-1]
+        # (The address is good for exactly this.)
+        other = item["original"].replace("original=1", "original=2")
+        assert (await nobody.get(other)).status == 401
+
+
 async def test_wrong_addresses(hass: HomeAssistant, gaze, entry, hass_client) -> None:
     """What isn't there, and what leads elsewhere."""
     assert await async_setup_component(hass, "media_source", {})

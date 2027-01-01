@@ -112,7 +112,7 @@ const STYLE = `
   .grid.one > .tile { width: 100%; }
   dialog { border: 0; border-radius: 12px; padding: 12px; width: min(96vw, 1100px); box-sizing: border-box; background: var(--card-background-color); color: var(--primary-text-color); }
   dialog::backdrop { background: rgba(0, 0, 0, .7); }
-  dialog video { display: block; width: 100%; max-height: 80vh; background: #000; border-radius: 8px; }`;
+  dialog video { display: block; width: 100%; aspect-ratio: auto 16 / 9; max-height: 80vh; background: #000; border-radius: 8px; }`;
 
 /** What both cards share: a card with a line of buttons, drawn when there is something to draw. */
 class GazeCard extends HTMLElement {
@@ -323,6 +323,9 @@ class GazeGroupCard extends GazeCard {
   stop() { if (this.sizes) this.sizes.disconnect(); clearTimeout(this.looking); this.round = null; this.shown = []; this.key = ''; this.body.replaceChildren(); }
 }
 
+/** This browser plays H.265 as it is (Edge, Safari, Chrome with a graphics card that can). */
+const playsHevc = () => ['hvc1', 'hev1'].some((c) => document.createElement('video').canPlayType(`video/mp4; codecs="${c}.1.6.L120.90"`));
+
 class GazeAlertsCard extends GazeCard {
   every = 20000;
 
@@ -386,10 +389,22 @@ class GazeAlertsCard extends GazeCard {
   }
 
   play(a, title) {
-    const video = el('video', { src: a.video, controls: true, autoplay: true, muted: true, playsInline: true });
+    const ways = [...(a.original && playsHevc() ? [a.original] : []), a.video];
+    const video = el('video', { src: ways.shift(), poster: a.picture || '', controls: true, autoplay: true, muted: true, playsInline: true });
     const box = el('dialog', { onclose: () => { video.removeAttribute('src'); video.load(); box.remove(); }, onclick: (e) => { if (e.target === box) box.close(); } },
       el('div', { className: 'bar' }, el('b', { textContent: title }), el('button', { className: 'chip', type: 'button', ariaLabel: 'Close', onclick: () => box.close() }, icon('mdi:close'))), video);
-    video.onerror = () => { if (video.getAttribute('src')) video.replaceWith(el('p', { className: 'none', textContent: 'This video can’t be played here. It may have been deleted in GAZE.' })); };
+    const wait = el('p', { className: 'none', hidden: true, textContent: 'The video is on its way. If GAZE has to convert it first, this can take a while.' });
+    box.append(wait);
+    // (Not played as the camera sent it after all, or nothing comes of it: converted, then.)
+    const other = () => { video.src = ways.shift(); video.play().catch(() => {}); };
+    const slow = setTimeout(() => { wait.hidden = false; }, 4000), stuck = setTimeout(() => { if (ways.length && box.isConnected) other(); }, 15000);
+    const begun = () => { clearTimeout(slow); clearTimeout(stuck); wait.hidden = true; };
+    video.onplaying = begun;
+    video.onerror = () => {
+      if (!video.getAttribute('src')) return;
+      if (ways.length) { other(); return; }
+      begun(); video.replaceWith(el('p', { className: 'none', textContent: 'This video can’t be played here. It may have been deleted in GAZE.' }));
+    };
     this.shadowRoot.append(box); box.showModal();
   }
 

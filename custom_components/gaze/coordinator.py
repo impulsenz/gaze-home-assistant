@@ -98,6 +98,11 @@ class GazeCoordinator(DataUpdateCoordinator[GazeData]):
         entry = self._video(camera, sub)
         return entry.entity_id if entry and not entry.disabled_by else None
 
+    def is_h264(self, camera: str) -> bool:
+        """Every browser plays what this camera records."""
+        info = self.data.cameras.get(camera, {}).get("info") or {}
+        return (info.get("main") or {}).get("codec") == "h264"
+
     def without_video(self, camera: str) -> str:
         """Why the page has no video of a camera: "" (it has), "disabled" here, or "none" was made."""
         found = [e for sub in (False, True) if (e := self._video(camera, sub))]

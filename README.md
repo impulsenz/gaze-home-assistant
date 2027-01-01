@@ -83,7 +83,7 @@ Everything GAZE sends over MQTT is now here too, without MQTT. Once the integrat
 * **The video in a notification** comes once the alert is over and recorded, without a sound, in place of the picture. On an iPhone, hold the notification down to play it. Android shows it as moving pictures when you pull the notification open; **Play video** under it plays it properly. A notification you wiped away stays away.
 * **The pictures are laid out** as the account whose token you use has them on GAZE's Live page, on a computer. They fill their places, as in GAZE. On a phone they are one below the other.
 * **Away from home**, notifications and live video work if Home Assistant itself can be reached (Home Assistant Cloud, or your own remote access).
-* **H.265**: whether live video in H.265 plays depends on the browser or phone. If a camera stays black, choose *Standard*, which is usually H.264. Alerts are converted by GAZE where needed.
+* **H.265**: whether live video in H.265 plays depends on the browser or phone. If a camera stays black, choose *Standard*, which is usually H.264. An alert's video plays as the camera sent it where the browser can; elsewhere GAZE converts it first, which takes a moment on a slower computer.
 * A group's camera entity is one picture that changes a few times a second. On the GAZE page and in the *GAZE group* card each camera is real live video.
 
 ## If something doesn't work

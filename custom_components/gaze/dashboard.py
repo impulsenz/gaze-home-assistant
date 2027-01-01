@@ -306,6 +306,7 @@ def _alert(
         return async_sign_path(hass, path, timedelta(days=1), use_content_user=True)
 
     thumb = alert.get("thumb")
+    video = f"{base}/video/{camera}/{int(start.timestamp())}/{part(alert['id'])}"
     return {
         "id": f"{item['camera']}~{alert['id']}",
         "camera": item["camera_name"],
@@ -313,7 +314,9 @@ def _alert(
         "seen": [x["label"] for x in alert.get("labels", []) if x["label"] != "event"],
         "faces": [f["name"] for f in alert.get("faces") or [] if f.get("name")],
         "picture": thumb and signed(f"{base}/picture/{camera}/{part(thumb)}"),
-        "video": signed(
-            f"{base}/video/{camera}/{int(start.timestamp())}/{part(alert['id'])}"
-        ),
+        "video": signed(video),
+        # As the camera sent it, for a browser that plays that: nothing to convert.
+        "original": None
+        if server.is_h264(item["camera"])
+        else signed(f"{video}?original=1"),
     }
